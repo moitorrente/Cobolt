@@ -1,0 +1,18 @@
+{
+  "name": "Cobolt — IDE Minimalista para COBOL",
+  "short_name": "Cobolt",
+  "description": "IDE web minimalista para IBM Enterprise COBOL (formato fijo 1-80) y Oracle Pro*COBOL con análisis estático avanzado.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

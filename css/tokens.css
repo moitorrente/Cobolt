@@ -1,0 +1,624 @@
+/* ==========================================================================
+   Cobolt — Design System Tokens (Dark & Light Themes)
+   Minimalist Swiss-inspired developer palette & typography
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Typography */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "JetBrains Mono", "Fira Code", "Liberation Mono", Menlo, monospace;
+  --editor-font-family: var(--font-mono);
+
+  /* Editor geometry (shared across textarea, highlight pre, gutter, ruler) */
+  --editor-font-size: 14px;
+  --editor-line-height: 21px;
+  --editor-pad-top: 12px;
+  --editor-pad-bottom: 48px;
+  --editor-pad-left: 16px;
+  --editor-pad-right: 48px;
+  --gutter-width: 58px;
+  --ruler-height: 26px;
+  --topbar-height: 44px;
+  --statusbar-height: 28px;
+
+  /* Radii & Motion */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --transition-fast: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-base: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  /* Surfaces */
+  --bg-app: #0d1117;
+  --bg-surface: #131922;
+  --bg-elevated: #18202c;
+  --bg-subtle: #11161f;
+  --bg-input: #0b0f15;
+  --bg-hover: rgba(148, 163, 184, 0.08);
+  --bg-active: rgba(56, 189, 248, 0.13);
+  --bg-backdrop: rgba(4, 8, 15, 0.68);
+
+  /* Borders */
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.25);
+  --border-focus: #38bdf8;
+
+  /* Text */
+  --text-primary: #e6edf3;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-inverse: #0b1120;
+
+  /* Accent & Semantics */
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.35);
+
+  --color-error: #f87171;
+  --color-error-bg: rgba(248, 113, 113, 0.13);
+  --color-error-border: rgba(248, 113, 113, 0.32);
+
+  --color-warning: #fbbf24;
+  --color-warning-bg: rgba(251, 191, 36, 0.13);
+  --color-warning-border: rgba(251, 191, 36, 0.32);
+
+  --color-info: #60a5fa;
+  --color-info-bg: rgba(96, 165, 250, 0.13);
+  --color-info-border: rgba(96, 165, 250, 0.32);
+
+  --color-success: #34d399;
+  --color-success-bg: rgba(52, 211, 153, 0.13);
+  --color-success-border: rgba(52, 211, 153, 0.32);
+
+  --color-read: #38bdf8;
+  --color-read-bg: rgba(56, 189, 248, 0.14);
+  --color-write: #c084fc;
+  --color-write-bg: rgba(192, 132, 252, 0.15);
+  --color-sql: #34d399;
+  --color-sql-bg: rgba(52, 211, 153, 0.14);
+
+  /* Elevation */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(148, 163, 184, 0.12);
+
+  /* Editor Syntax & Column Guides */
+  --syn-seq: #4b5563;
+  --syn-ind: #f59e0b;
+  --syn-comment: #64748b;
+  --syn-cont: #fb923c;
+  --syn-debug: #a78bfa;
+  --syn-division: #38bdf8;
+  --syn-keyword: #93c5fd;
+  --syn-clause: #c4b5fd;
+  --syn-level: #f59e0b;
+  --syn-pic: #2dd4bf;
+  --syn-string: #86efac;
+  --syn-number: #fdba74;
+  --syn-punct: inherit;
+  --syn-exec-sql: #34d399;
+  --syn-sql-kw: #6ee7b7;
+  --syn-host-var: #f472b6;
+  --syn-id-area: #475569;
+  --syn-overflow-fg: #fca5a5;
+  --syn-overflow-bg: rgba(248, 113, 113, 0.18);
+  --syn-overflow-warn-fg: #fde68a;
+  --syn-overflow-warn-bg: rgba(251, 191, 36, 0.16);
+
+  --guide-col: rgba(148, 163, 184, 0.10);
+  --guide-col-72: rgba(251, 191, 36, 0.28);
+  --guide-col-80: rgba(248, 113, 113, 0.28);
+  --guide-zone-seq: rgba(148, 163, 184, 0.028);
+  --guide-zone-ind: rgba(251, 191, 36, 0.032);
+  --guide-zone-id: rgba(148, 163, 184, 0.025);
+
+  --editor-active-line: rgba(56, 189, 248, 0.065);
+  --editor-flash-line: rgba(56, 189, 248, 0.24);
+  --editor-selection: rgba(56, 189, 248, 0.26);
+  --editor-caret: #38bdf8;
+  --editor-line-err-bg: rgba(248, 113, 113, 0.085);
+  --editor-line-warn-bg: rgba(251, 191, 36, 0.07);
+  --editor-line-info-bg: rgba(96, 165, 250, 0.06);
+
+  --occ-read-bg: rgba(56, 189, 248, 0.16);
+  --occ-read-border: rgba(56, 189, 248, 0.45);
+  --occ-write-bg: rgba(192, 132, 252, 0.18);
+  --occ-write-border: rgba(192, 132, 252, 0.52);
+  --occ-rw-bg: rgba(251, 191, 36, 0.18);
+  --occ-rw-border: rgba(251, 191, 36, 0.55);
+  --occ-decl-bg: rgba(52, 211, 153, 0.15);
+  --occ-decl-border: rgba(52, 211, 153, 0.48);
+
+  /* Scrollbars */
+  --scrollbar-thumb: rgba(148, 163, 184, 0.22);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-app: #fafbfc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --bg-subtle: #f8fafc;
+  --bg-input: #ffffff;
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-active: rgba(2, 132, 199, 0.10);
+  --bg-backdrop: rgba(15, 23, 42, 0.36);
+
+  /* Borders */
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-focus: #0284c7;
+
+  /* Text */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-inverse: #ffffff;
+
+  /* Accent & Semantics */
+  --accent: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.10);
+  --accent-border: rgba(2, 132, 199, 0.30);
+
+  --color-error: #dc2626;
+  --color-error-bg: rgba(220, 38, 38, 0.09);
+  --color-error-border: rgba(220, 38, 38, 0.28);
+
+  --color-warning: #d97706;
+  --color-warning-bg: rgba(217, 119, 6, 0.11);
+  --color-warning-border: rgba(217, 119, 6, 0.30);
+
+  --color-info: #2563eb;
+  --color-info-bg: rgba(37, 99, 235, 0.10);
+  --color-info-border: rgba(37, 99, 235, 0.28);
+
+  --color-success: #059669;
+  --color-success-bg: rgba(5, 150, 105, 0.10);
+  --color-success-border: rgba(5, 150, 105, 0.28);
+
+  --color-read: #0284c7;
+  --color-read-bg: rgba(2, 132, 199, 0.11);
+  --color-write: #9333ea;
+  --color-write-bg: rgba(147, 51, 234, 0.11);
+  --color-sql: #059669;
+  --color-sql-bg: rgba(5, 150, 105, 0.11);
+
+  /* Elevation */
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.07);
+  --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 22px 54px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+  /* Editor Syntax & Column Guides */
+  --syn-seq: #94a3b8;
+  --syn-ind: #d97706;
+  --syn-comment: #64748b;
+  --syn-cont: #c2410c;
+  --syn-debug: #7c3aed;
+  --syn-division: #0369a1;
+  --syn-keyword: #1d4ed8;
+  --syn-clause: #6d28d9;
+  --syn-level: #b45309;
+  --syn-pic: #0f766e;
+  --syn-string: #15803d;
+  --syn-number: #c2410c;
+  --syn-punct: inherit;
+  --syn-exec-sql: #047857;
+  --syn-sql-kw: #059669;
+  --syn-host-var: #be185d;
+  --syn-id-area: #94a3b8;
+  --syn-overflow-fg: #b91c1c;
+  --syn-overflow-bg: rgba(220, 38, 38, 0.12);
+  --syn-overflow-warn-fg: #b45309;
+  --syn-overflow-warn-bg: rgba(217, 119, 6, 0.13);
+
+  --guide-col: rgba(15, 23, 42, 0.08);
+  --guide-col-72: rgba(217, 119, 6, 0.30);
+  --guide-col-80: rgba(220, 38, 38, 0.28);
+  --guide-zone-seq: rgba(15, 23, 42, 0.025);
+  --guide-zone-ind: rgba(217, 119, 6, 0.04);
+  --guide-zone-id: rgba(15, 23, 42, 0.025);
+
+  --editor-active-line: rgba(2, 132, 199, 0.055);
+  --editor-flash-line: rgba(2, 132, 199, 0.18);
+  --editor-selection: rgba(2, 132, 199, 0.20);
+  --editor-caret: #0284c7;
+  --editor-line-err-bg: rgba(220, 38, 38, 0.075);
+  --editor-line-warn-bg: rgba(217, 119, 6, 0.07);
+  --editor-line-info-bg: rgba(37, 99, 235, 0.055);
+
+  --occ-read-bg: rgba(2, 132, 199, 0.14);
+  --occ-read-border: rgba(2, 132, 199, 0.42);
+  --occ-write-bg: rgba(147, 51, 234, 0.14);
+  --occ-write-border: rgba(147, 51, 234, 0.45);
+  --occ-rw-bg: rgba(217, 119, 6, 0.15);
+  --occ-rw-border: rgba(217, 119, 6, 0.50);
+  --occ-decl-bg: rgba(5, 150, 105, 0.13);
+  --occ-decl-border: rgba(5, 150, 105, 0.44);
+
+  /* Scrollbars */
+  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.30);
+}
+
+/* ==========================================================================
+   Editor Syntax Presets ([data-syntax="..."])
+   ========================================================================== */
+
+/* IBM 3270 / ISPF HILITE COBOL */
+[data-syntax="3270"] {
+  --editor-bg: #000000;
+  --editor-fg: #33ff33;
+  --editor-gutter-bg: #05090e;
+  --editor-gutter-fg: #4da6ff;
+  --editor-gutter-active-fg: #ffffff;
+  --editor-border: #1b2c3d;
+  --editor-ruler-fg: #4da6ff;
+  --editor-ruler-major-fg: #00e5ff;
+  --editor-ruler-cursor-bg: rgba(255, 255, 255, 0.22);
+  --editor-ruler-cursor-border: #ffffff;
+
+  --syn-seq: #4da6ff;
+  --syn-ind: #ffff4d;
+  --syn-comment: #00e5ff;
+  --syn-cont: #ffff4d;
+  --syn-cont-bg: rgba(255, 255, 77, 0.18);
+  --syn-debug: #ff66ff;
+  --syn-division: #ff4d4d;
+  --syn-keyword: #ff4d4d;
+  --syn-clause: #ff4d4d;
+  --syn-level: #ffff4d;
+  --syn-pic: #ffff4d;
+  --syn-string: #ffffff;
+  --syn-number: #33ff33;
+  --syn-punct: #ffff4d;
+  --syn-exec-sql: #ff66ff;
+  --syn-exec-sql-bg: rgba(255, 102, 255, 0.14);
+  --syn-sql-kw: #ff66ff;
+  --syn-host-var: #ffffff;
+  --syn-id-area: #4da6ff;
+  --syn-overflow-fg: #ffffff;
+  --syn-overflow-bg: rgba(255, 51, 51, 0.45);
+  --syn-overflow-warn-fg: #000000;
+  --syn-overflow-warn-bg: rgba(255, 255, 77, 0.85);
+
+  --guide-col: rgba(77, 166, 255, 0.20);
+  --guide-col-72: rgba(255, 255, 77, 0.50);
+  --guide-col-80: rgba(255, 77, 77, 0.55);
+  --guide-zone-seq: rgba(77, 166, 255, 0.07);
+  --guide-zone-ind: rgba(255, 255, 77, 0.08);
+  --guide-zone-id: rgba(77, 166, 255, 0.07);
+
+  --editor-active-line: rgba(51, 255, 51, 0.08);
+  --editor-flash-line: rgba(0, 229, 255, 0.28);
+  --editor-selection: rgba(0, 229, 255, 0.30);
+  --editor-caret: #ffffff;
+  --editor-line-err-bg: rgba(255, 77, 77, 0.16);
+  --editor-line-warn-bg: rgba(255, 255, 77, 0.10);
+  --editor-line-info-bg: rgba(77, 166, 255, 0.13);
+
+  --occ-read-bg: rgba(0, 229, 255, 0.22);
+  --occ-read-border: rgba(0, 229, 255, 0.72);
+  --occ-write-bg: rgba(255, 102, 255, 0.24);
+  --occ-write-border: rgba(255, 102, 255, 0.75);
+  --occ-rw-bg: rgba(255, 255, 77, 0.22);
+  --occ-rw-border: rgba(255, 255, 77, 0.75);
+  --occ-decl-bg: rgba(51, 255, 51, 0.18);
+  --occ-decl-border: rgba(51, 255, 51, 0.65);
+}
+
+/* IBM 3278 Fósforo Verde (Monocromo) */
+[data-syntax="3270-green"] {
+  --editor-bg: #020802;
+  --editor-fg: #33ff55;
+  --editor-gutter-bg: #040d04;
+  --editor-gutter-fg: #1d8a34;
+  --editor-gutter-active-fg: #9bffab;
+  --editor-border: #12361a;
+  --editor-ruler-fg: #1f9438;
+  --editor-ruler-major-fg: #5cff78;
+  --editor-ruler-cursor-bg: rgba(51, 255, 85, 0.22);
+  --editor-ruler-cursor-border: #66ff7a;
+
+  --syn-seq: #1e7a31;
+  --syn-ind: #a6ffb4;
+  --syn-comment: #1f8a36;
+  --syn-cont: #a6ffb4;
+  --syn-cont-bg: rgba(51, 255, 85, 0.16);
+  --syn-debug: #9bffab;
+  --syn-division: #b8ffc2;
+  --syn-keyword: #88ff99;
+  --syn-clause: #72f587;
+  --syn-level: #b8ffc2;
+  --syn-pic: #5ce674;
+  --syn-string: #d6ffdc;
+  --syn-number: #66ff7a;
+  --syn-punct: #7dff8f;
+  --syn-exec-sql: #b8ffc2;
+  --syn-exec-sql-bg: rgba(51, 255, 85, 0.12);
+  --syn-sql-kw: #88ff99;
+  --syn-host-var: #d6ffdc;
+  --syn-id-area: #1b6b2b;
+  --syn-overflow-fg: #020802;
+  --syn-overflow-bg: #5cff78;
+  --syn-overflow-warn-fg: #020802;
+  --syn-overflow-warn-bg: rgba(136, 255, 153, 0.8);
+
+  --guide-col: rgba(51, 255, 85, 0.14);
+  --guide-col-72: rgba(166, 255, 180, 0.42);
+  --guide-col-80: rgba(184, 255, 194, 0.48);
+  --guide-zone-seq: rgba(51, 255, 85, 0.04);
+  --guide-zone-ind: rgba(51, 255, 85, 0.06);
+  --guide-zone-id: rgba(51, 255, 85, 0.04);
+
+  --editor-active-line: rgba(51, 255, 85, 0.075);
+  --editor-flash-line: rgba(102, 255, 122, 0.25);
+  --editor-selection: rgba(51, 255, 85, 0.28);
+  --editor-caret: #66ff7a;
+  --editor-line-err-bg: rgba(51, 255, 85, 0.13);
+  --editor-line-warn-bg: rgba(51, 255, 85, 0.085);
+  --editor-line-info-bg: rgba(51, 255, 85, 0.055);
+
+  --occ-read-bg: rgba(51, 255, 85, 0.16);
+  --occ-read-border: rgba(51, 255, 85, 0.55);
+  --occ-write-bg: rgba(184, 255, 194, 0.22);
+  --occ-write-border: rgba(184, 255, 194, 0.75);
+  --occ-rw-bg: rgba(166, 255, 180, 0.20);
+  --occ-rw-border: rgba(166, 255, 180, 0.70);
+  --occ-decl-bg: rgba(102, 255, 122, 0.18);
+  --occ-decl-border: rgba(102, 255, 122, 0.65);
+}
+
+/* Terminal 3270 Fósforo Ámbar (Monocromo) */
+[data-syntax="3270-amber"] {
+  --editor-bg: #0a0600;
+  --editor-fg: #ffb000;
+  --editor-gutter-bg: #120b01;
+  --editor-gutter-fg: #9c6a12;
+  --editor-gutter-active-fg: #ffe082;
+  --editor-border: #362306;
+  --editor-ruler-fg: #a67114;
+  --editor-ruler-major-fg: #ffd54f;
+  --editor-ruler-cursor-bg: rgba(255, 176, 0, 0.22);
+  --editor-ruler-cursor-border: #ffd54f;
+
+  --syn-seq: #8a5d10;
+  --syn-ind: #ffe57f;
+  --syn-comment: #9e6b14;
+  --syn-cont: #ffe57f;
+  --syn-cont-bg: rgba(255, 176, 0, 0.16);
+  --syn-debug: #ffe082;
+  --syn-division: #ffecb3;
+  --syn-keyword: #ffd54f;
+  --syn-clause: #ffca28;
+  --syn-level: #ffe57f;
+  --syn-pic: #ffc107;
+  --syn-string: #fff8e1;
+  --syn-number: #ffd54f;
+  --syn-punct: #ffca28;
+  --syn-exec-sql: #ffecb3;
+  --syn-exec-sql-bg: rgba(255, 176, 0, 0.14);
+  --syn-sql-kw: #ffd54f;
+  --syn-host-var: #fff8e1;
+  --syn-id-area: #7a520e;
+  --syn-overflow-fg: #0a0600;
+  --syn-overflow-bg: #ffd54f;
+  --syn-overflow-warn-fg: #0a0600;
+  --syn-overflow-warn-bg: rgba(255, 213, 79, 0.8);
+
+  --guide-col: rgba(255, 176, 0, 0.14);
+  --guide-col-72: rgba(255, 213, 79, 0.44);
+  --guide-col-80: rgba(255, 236, 179, 0.48);
+  --guide-zone-seq: rgba(255, 176, 0, 0.04);
+  --guide-zone-ind: rgba(255, 176, 0, 0.06);
+  --guide-zone-id: rgba(255, 176, 0, 0.04);
+
+  --editor-active-line: rgba(255, 176, 0, 0.08);
+  --editor-flash-line: rgba(255, 213, 79, 0.25);
+  --editor-selection: rgba(255, 176, 0, 0.28);
+  --editor-caret: #ffd54f;
+  --editor-line-err-bg: rgba(255, 176, 0, 0.14);
+  --editor-line-warn-bg: rgba(255, 176, 0, 0.09);
+  --editor-line-info-bg: rgba(255, 176, 0, 0.06);
+
+  --occ-read-bg: rgba(255, 176, 0, 0.16);
+  --occ-read-border: rgba(255, 176, 0, 0.55);
+  --occ-write-bg: rgba(255, 236, 179, 0.22);
+  --occ-write-border: rgba(255, 236, 179, 0.75);
+  --occ-rw-bg: rgba(255, 213, 79, 0.20);
+  --occ-rw-border: rgba(255, 213, 79, 0.70);
+  --occ-decl-bg: rgba(255, 224, 130, 0.18);
+  --occ-decl-border: rgba(255, 224, 130, 0.65);
+}
+
+/* Alto Contraste (Oscuro) */
+[data-theme="dark"][data-syntax="high-contrast"] {
+  --editor-bg: #000000;
+  --editor-fg: #ffffff;
+  --editor-gutter-bg: #080808;
+  --editor-gutter-fg: #a3b3c6;
+  --editor-gutter-active-fg: #ffffff;
+  --editor-border: #3a4556;
+  --editor-ruler-fg: #b8c7d9;
+  --editor-ruler-major-fg: #ffffff;
+  --editor-ruler-cursor-bg: rgba(255, 255, 255, 0.22);
+  --editor-ruler-cursor-border: #ffffff;
+
+  --syn-seq: #8da2b8;
+  --syn-ind: #ffd600;
+  --syn-comment: #93c5fd;
+  --syn-cont: #ffb300;
+  --syn-cont-bg: rgba(255, 179, 0, 0.24);
+  --syn-debug: #e0aaff;
+  --syn-division: #40e0ff;
+  --syn-keyword: #66b3ff;
+  --syn-clause: #d2a8ff;
+  --syn-level: #ffd600;
+  --syn-pic: #3ef0d0;
+  --syn-string: #80ff9f;
+  --syn-number: #ffad66;
+  --syn-punct: #e2e8f0;
+  --syn-exec-sql: #5cffb0;
+  --syn-exec-sql-bg: rgba(92, 255, 176, 0.18);
+  --syn-sql-kw: #80ffcf;
+  --syn-host-var: #ff85c0;
+  --syn-id-area: #8da2b8;
+  --syn-overflow-fg: #ffffff;
+  --syn-overflow-bg: rgba(255, 68, 68, 0.50);
+  --syn-overflow-warn-fg: #000000;
+  --syn-overflow-warn-bg: rgba(255, 214, 0, 0.85);
+
+  --guide-col: rgba(255, 255, 255, 0.20);
+  --guide-col-72: rgba(255, 214, 0, 0.60);
+  --guide-col-80: rgba(255, 82, 82, 0.65);
+  --guide-zone-seq: rgba(255, 255, 255, 0.04);
+  --guide-zone-ind: rgba(255, 214, 0, 0.06);
+  --guide-zone-id: rgba(255, 255, 255, 0.04);
+
+  --editor-active-line: rgba(255, 255, 255, 0.08);
+  --editor-flash-line: rgba(64, 224, 255, 0.30);
+  --editor-selection: rgba(64, 224, 255, 0.35);
+  --editor-caret: #ffffff;
+  --editor-line-err-bg: rgba(255, 82, 82, 0.18);
+  --editor-line-warn-bg: rgba(255, 214, 0, 0.12);
+  --editor-line-info-bg: rgba(102, 179, 255, 0.14);
+}
+
+/* Alto Contraste (Claro) */
+[data-theme="light"][data-syntax="high-contrast"] {
+  --editor-bg: #ffffff;
+  --editor-fg: #000000;
+  --editor-gutter-bg: #f4f6f8;
+  --editor-gutter-fg: #334155;
+  --editor-gutter-active-fg: #000000;
+  --editor-border: #94a3b8;
+  --editor-ruler-fg: #334155;
+  --editor-ruler-major-fg: #000000;
+  --editor-ruler-cursor-bg: rgba(0, 82, 204, 0.18);
+  --editor-ruler-cursor-border: #0052cc;
+
+  --syn-seq: #475569;
+  --syn-ind: #9a3412;
+  --syn-comment: #334155;
+  --syn-cont: #9a3412;
+  --syn-cont-bg: rgba(234, 88, 12, 0.18);
+  --syn-debug: #5b21b6;
+  --syn-division: #004499;
+  --syn-keyword: #0039a6;
+  --syn-clause: #5b21b6;
+  --syn-level: #854d0e;
+  --syn-pic: #065f46;
+  --syn-string: #14532d;
+  --syn-number: #9a3412;
+  --syn-punct: #0f172a;
+  --syn-exec-sql: #064e3b;
+  --syn-exec-sql-bg: rgba(5, 150, 105, 0.16);
+  --syn-sql-kw: #047857;
+  --syn-host-var: #9d174d;
+  --syn-id-area: #475569;
+  --syn-overflow-fg: #ffffff;
+  --syn-overflow-bg: rgba(185, 28, 28, 0.85);
+  --syn-overflow-warn-fg: #000000;
+  --syn-overflow-warn-bg: rgba(250, 204, 21, 0.85);
+
+  --guide-col: rgba(15, 23, 42, 0.18);
+  --guide-col-72: rgba(180, 83, 9, 0.55);
+  --guide-col-80: rgba(185, 28, 28, 0.55);
+  --guide-zone-seq: rgba(15, 23, 42, 0.04);
+  --guide-zone-ind: rgba(180, 83, 9, 0.06);
+  --guide-zone-id: rgba(15, 23, 42, 0.04);
+
+  --editor-active-line: rgba(0, 82, 204, 0.08);
+  --editor-flash-line: rgba(0, 82, 204, 0.22);
+  --editor-selection: rgba(0, 82, 204, 0.22);
+  --editor-caret: #000000;
+  --editor-line-err-bg: rgba(185, 28, 28, 0.11);
+  --editor-line-warn-bg: rgba(180, 83, 9, 0.10);
+  --editor-line-info-bg: rgba(29, 78, 216, 0.09);
+}
+
+/* ==========================================================================
+   Base Reset & Global Defaults
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+/* Subtle custom scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

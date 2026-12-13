@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Cobolt — IDE web minimalista para IBM Enterprise COBOL y Oracle Pro*COBOL con análisis estático integrado.">
+  <meta name="theme-color" content="#0d1117">
+  <title>Cobolt — IDE COBOL</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./css/tokens.css">
+  <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/editor.css">
+  <link rel="stylesheet" href="./css/panels.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Barra superior minimalista -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <div class="brand" title="Cobolt — IDE Minimalista para IBM COBOL + Oracle Pro*COBOL">
+          <img src="./icon.svg" alt="" class="brand-icon" width="22" height="22">
+          <span class="brand-name">Cobolt</span>
+        </div>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <div class="file-indicator">
+          <span id="file-name" class="file-name" title="Archivo actual">FACTORA1.pco</span>
+          <span id="dirty-dot" class="dirty-dot" title="Cambios sin guardar" hidden></span>
+          <span id="program-id-badge" class="program-badge" title="PROGRAM-ID detectado"></span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-open" class="icon-btn" title="Abrir archivo local (.cbl, .cob, .pco, .cpy, .txt)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          <span>Abrir</span>
+        </button>
+        <button id="btn-save" class="icon-btn" title="Guardar archivo (Ctrl+S)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          <span>Guardar</span>
+        </button>
+
+        <div class="dropdown-wrap">
+          <button id="btn-samples" class="icon-btn" title="Cargar ejemplo o nuevo archivo">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Ejemplos</span>
+          </button>
+          <div id="samples-menu" class="dropdown-menu" hidden></div>
+        </div>
+
+        <span class="topbar-sep" aria-hidden="true"></span>
+
+        <button id="btn-command" class="icon-btn" title="Paleta rápida: ir a párrafo o variable (Ctrl+K)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <button id="btn-graph" class="icon-btn" title="Abrir grafo de flujo de párrafos">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5 11 15M15.5 7.5 13 15"/></svg>
+          <span>Grafo</span>
+        </button>
+        <button id="btn-export" class="icon-btn" title="Exportar informe de análisis (Markdown / JSON)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Informe</span>
+        </button>
+        <button id="btn-format" class="icon-btn" title="Utilidades de columnas 1–80 y formato COBOL" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="6" x2="16" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/><line x1="20" y1="4" x2="20" y2="20" stroke-dasharray="2 2"/></svg>
+          <span>Formato</span>
+        </button>
+
+        <span class="topbar-sep" aria-hidden="true"></span>
+
+        <button id="btn-toggle-panel" class="icon-btn icon-only" title="Mostrar / ocultar panel de análisis" aria-pressed="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+        </button>
+        <button id="btn-display" class="icon-btn icon-only" title="Configuración de visualización (Ctrl+,)" aria-label="Configuración de visualización" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="var(--bg-surface)"/><circle cx="16" cy="12" r="2" fill="var(--bg-surface)"/><circle cx="10" cy="18" r="2" fill="var(--bg-surface)"/></svg>
+        </button>
+        <button id="btn-theme" class="icon-btn icon-only" title="Cambiar tema claro / oscuro">
+          <svg id="theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" hidden><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Área principal: Editor + Split Grafo opcional + Panel lateral derecho -->
+    <main class="workspace" id="workspace">
+      <section class="editor-stage" id="editor-stage" aria-label="Editor COBOL">
+        <div class="editor-split-container" id="editor-split-container">
+          <div id="editor-mount" class="editor-mount"></div>
+          <div id="graph-split-pane" class="graph-split-pane" hidden>
+            <div class="graph-pane-header">
+              <div class="graph-pane-title">
+                <strong>Grafo de Flujo</strong>
+                <span id="graph-split-subtitle" class="muted-text"></span>
+              </div>
+              <div class="graph-pane-controls">
+                <button class="mini-btn" data-graph-action="zoom-out" title="Alejar">−</button>
+                <button class="mini-btn" data-graph-action="reset" title="Ajustar vista">100%</button>
+                <button class="mini-btn" data-graph-action="zoom-in" title="Acercar">+</button>
+                <button class="mini-btn" data-graph-action="toggle-mode" title="Abrir en ventana completa">Expandir</button>
+                <button class="mini-btn" data-graph-action="close" title="Cerrar grafo">✕</button>
+              </div>
+            </div>
+            <div id="graph-split-canvas" class="graph-canvas"></div>
+          </div>
+        </div>
+
+        <!-- Barra inferior discreta del editor -->
+        <footer class="statusbar" role="status">
+          <div class="status-left">
+            <span id="status-cursor">Ln 1, Col 1</span>
+            <span class="status-dot">·</span>
+            <span id="status-area" class="area-pill">Secuencia (1-6)</span>
+            <span class="status-dot">·</span>
+            <span id="status-lines">0 líneas</span>
+            <span id="status-occ-dot" class="status-dot" hidden>·</span>
+            <span id="status-occ-pill" class="occ-status-pill" hidden></span>
+          </div>
+          <div class="status-right">
+            <button id="status-diag-btn" class="status-diag-btn" title="Ver problemas detectados">
+              <span class="diag-chip diag-error"><i class="dot"></i><span id="count-errors">0</span></span>
+              <span class="diag-chip diag-warning"><i class="dot"></i><span id="count-warnings">0</span></span>
+              <span class="diag-chip diag-info"><i class="dot"></i><span id="count-infos">0</span></span>
+            </button>
+            <span class="status-dot">·</span>
+            <button id="status-syntax-btn" class="status-syntax-btn" title="Configuración de visualización (Ctrl+,)">Sintaxis: Estándar</button>
+            <span class="status-dot">·</span>
+            <span class="status-dialect">IBM COBOL · Oracle Pro*COBOL · Cols 1-80</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Divisor redimensionable -->
+      <div id="panel-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel lateral"></div>
+
+      <!-- Panel lateral derecho plegable -->
+      <aside id="inspector-panel" class="inspector-panel" aria-label="Analizador de código COBOL">
+        <nav class="panel-tabs" role="tablist">
+          <button class="panel-tab active" role="tab" aria-selected="true" data-tab="variables">
+            Variables <span id="badge-variables" class="tab-badge">0</span>
+          </button>
+          <button class="panel-tab" role="tab" aria-selected="false" data-tab="paragraphs">
+            Párrafos <span id="badge-paragraphs" class="tab-badge">0</span>
+          </button>
+          <button class="panel-tab" role="tab" aria-selected="false" data-tab="calls">
+            Llamadas / SQL <span id="badge-calls" class="tab-badge">0</span>
+          </button>
+          <button class="panel-tab" role="tab" aria-selected="false" data-tab="problems">
+            Problemas <span id="badge-problems" class="tab-badge">0</span>
+          </button>
+        </nav>
+
+        <div class="panel-body">
+          <div id="tab-variables" class="tab-pane active" role="tabpanel"></div>
+          <div id="tab-paragraphs" class="tab-pane" role="tabpanel" hidden></div>
+          <div id="tab-calls" class="tab-pane" role="tabpanel" hidden></div>
+          <div id="tab-problems" class="tab-pane" role="tabpanel" hidden></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Overlays y Modales -->
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-box">
+      <p>Suelta aquí tu archivo COBOL</p>
+      <span>.cbl · .cob · .pco · .cpy · .txt</span>
+    </div>
+  </div>
+
+  <div id="graph-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog modal-graph" role="dialog" aria-modal="true" aria-label="Grafo interactivo de flujo">
+      <div class="graph-pane-header">
+        <div class="graph-pane-title">
+          <strong>Grafo de Flujo de Párrafos</strong>
+          <span id="graph-modal-subtitle" class="muted-text"></span>
+        </div>
+        <div class="graph-pane-controls">
+          <button class="mini-btn" data-graph-action="zoom-out" title="Alejar">−</button>
+          <button class="mini-btn" data-graph-action="reset" title="Ajustar vista">100%</button>
+          <button class="mini-btn" data-graph-action="zoom-in" title="Acercar">+</button>
+          <button class="mini-btn" data-graph-action="toggle-mode" title="Mostrar en vista dividida">Vista Split</button>
+          <button class="mini-btn" data-graph-action="close" title="Cerrar (Esc)">✕</button>
+        </div>
+      </div>
+      <div id="graph-modal-canvas" class="graph-canvas"></div>
+    </div>
+  </div>
+
+  <div id="find-overlay" class="floating-bar" hidden></div>
+  <div id="display-panel" class="display-panel" role="dialog" aria-label="Configuración de visualización" hidden></div>
+  <div id="format-panel" class="display-panel format-panel" role="dialog" aria-label="Utilidades de columnas y formato COBOL" hidden></div>
+  <div id="autocomplete-popup" class="autocomplete-popup" role="listbox" aria-label="Autocompletado COBOL" hidden></div>
+  <div id="goto-modal" class="modal-backdrop" hidden></div>
+  <div id="command-modal" class="modal-backdrop" hidden></div>
+  <div id="export-modal" class="modal-backdrop" hidden></div>
+  <div id="rename-modal" class="modal-backdrop" hidden></div>
+  <div id="var-popover" class="var-popover" hidden></div>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <input type="file" id="hidden-file-input" accept=".cbl,.cob,.pco,.cpy,.txt,.sqb" hidden>
+
+  <!-- Carga ordenada de scripts clásicos (compatible con file:// y HTTP/PWA) -->
+  <script src="./js/namespace.js"></script>
+  <script src="./js/samples.js"></script>
+
+  <!-- Motor de análisis estático -->
+  <script src="./js/analyzer/lexer.js"></script>
+  <script src="./js/analyzer/data-parser.js"></script>
+  <script src="./js/analyzer/proc-parser.js"></script>
+  <script src="./js/analyzer/diagnostics.js"></script>
+  <script src="./js/analyzer/index.js"></script>
+  <script src="./js/analyzer/symbols.js"></script>
+
+  <!-- Editor COBOL vanilla -->
+  <script src="./js/editor/highlighter.js"></script>
+  <script src="./js/editor/formatter.js"></script>
+  <script src="./js/editor/autocomplete.js"></script>
+  <script src="./js/editor/editor.js"></script>
+
+  <!-- Paneles de análisis, grafo SVG y overlays -->
+  <script src="./js/ui/variables-panel.js"></script>
+  <script src="./js/ui/paragraphs-panel.js"></script>
+  <script src="./js/ui/calls-sql-panel.js"></script>
+  <script src="./js/ui/problems-panel.js"></script>
+  <script src="./js/ui/flow-graph.js"></script>
+  <script src="./js/ui/overlays.js"></script>
+  <script src="./js/ui/display-settings.js"></script>
+  <script src="./js/ui/format-panel.js"></script>
+
+  <!-- Controlador principal -->
+  <script src="./js/app.js"></script>
+</body>
+</html>
