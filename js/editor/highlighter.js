@@ -82,6 +82,8 @@
     'SAVEPOINT', 'TO', 'TRUNCATE', 'MERGE', 'MATCHED', 'SQLCODE', 'SQLSTATE'
   ]);
 
+  const renderOpts = { showWhitespace: false, showTrailing: false };
+
   const LEVEL_RE = /^(?:0[1-9]|[1-4][0-9]|66|77|88)$/;
   const NUMBER_RE = /^(?:[+-]?\d+(?:\.\d+)?)$/;
   const PUNCT_RE = /^[=+\-*/<>().,:;]$/;
@@ -103,6 +105,10 @@
     );
   }
 
+  function wsHtml(text) {
+    return renderOpts.showWhitespace ? '<span class="tok-ws">' + text + '</span>' : text;
+  }
+
   /**
    * Tokenizes cols 8-72 (body) preserving every single character 1:1.
    */
@@ -121,7 +127,7 @@
       if (ch === ' ' || ch === '\t') {
         let j = i + 1;
         while (j < len && (body[j] === ' ' || body[j] === '\t')) j++;
-        out += body.slice(i, j);
+        out += wsHtml(body.slice(i, j));
         i = j;
         continue;
       }
@@ -348,7 +354,27 @@
    * @param {object} [lineDiagInfo] Optional { hasOverflow72 }
    * @returns {{ html: string, inExecSql: boolean }}
    */
+  /**
+   * Highlights a single 80-column fixed-format COBOL line (honours whitespace/trailing options).
+   */
   function highlightLine(rawLine, inExecSqlState, lineDiagInfo) {
+    const line = rawLine == null ? '' : String(rawLine);
+    if (renderOpts.showTrailing && line.length > 0) {
+      const trimmed = line.replace(/\s+$/, '');
+      if (trimmed.length < line.length) {
+        const res = highlightLineInner(trimmed, inExecSqlState, lineDiagInfo);
+        return {
+          html: res.html +
+            '<span class="tok-trail' + (renderOpts.showWhitespace ? ' tok-ws' : '') + '">' +
+            line.slice(trimmed.length) + '</span>',
+          inExecSql: res.inExecSql
+        };
+      }
+    }
+    return highlightLineInner(line, inExecSqlState, lineDiagInfo);
+  }
+
+  function highlightLineInner(rawLine, inExecSqlState, lineDiagInfo) {
     const line = rawLine == null ? '' : String(rawLine);
     let inExecSql = !!inExecSqlState;
 
@@ -563,6 +589,11 @@
   }
 
   Cobolt.Highlighter = {
+    setOptions: function (opts) {
+      const o = opts || {};
+      renderOpts.showWhitespace = Boolean(o.showWhitespace);
+      renderOpts.showTrailing = Boolean(o.showTrailing);
+    },
     highlightLine: highlightLine,
     highlightLinesRange: highlightLinesRange,
     computeExecSqlStates: computeExecSqlStates,

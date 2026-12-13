@@ -1384,3 +1384,43 @@ body.is-resizing {
     display: none;
   }
 }
+
+/* Display settings: tabs to keep the panel short */
+.display-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.display-tab {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.display-tab:hover {
+  color: var(--text-primary);
+}
+
+.display-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.display-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.display-pane[hidden] {
+  display: none;
+}

@@ -474,6 +474,58 @@
       };
     }
 
+    function applyWordHighlight(pos, val, force) {
+      if (document.documentElement.classList.contains('cobolt-hide-word-hl')) return false;
+      if (textarea.selectionEnd > textarea.selectionStart) return false;
+      const line = cachedLines[pos.line - 1];
+      if (!line || line.length < 8) return false;
+      const ind = line[6];
+      if (ind === '*' || ind === '/') return false;
+
+      let idx = pos.column - 1;
+      if (idx < 7 || idx > 72) return false;
+      if (!isIdentChar(line[idx]) && isIdentChar(line[idx - 1])) idx--;
+      if (idx < 7 || idx >= 72 || !isIdentChar(line[idx])) return false;
+
+      let s = idx;
+      while (s > 7 && isIdentChar(line[s - 1])) s--;
+      let e = idx + 1;
+      while (e < 72 && e < line.length && isIdentChar(line[e])) e++;
+      const word = line.slice(s, e).toUpperCase();
+      if (word.length < 2 || !/[A-Z0-9]/.test(word)) return false;
+
+      const key = 'word:' + word;
+      if (!force && key === lastOccKey && val.length === lastOccValueLen) return true;
+
+      const occs = [];
+      const wLen = word.length;
+      for (let i = 0; i < cachedLines.length && occs.length < 3000; i++) {
+        const raw = cachedLines[i];
+        if (!raw || raw.length < 8) continue;
+        const li = raw[6];
+        if (li === '*' || li === '/') continue;
+        const code = raw.slice(7, 72).toUpperCase();
+        let p = code.indexOf(word);
+        while (p !== -1) {
+          const before = p === 0 ? '' : code[p - 1];
+          const after = p + wLen >= code.length ? '' : code[p + wLen];
+          if (!isIdentChar(before) && !isIdentChar(after)) {
+            occs.push({ line: i + 1, col: 8 + p, length: wLen, kind: 'word' });
+          }
+          p = code.indexOf(word, p + wLen);
+        }
+      }
+
+      lastOccKey = key;
+      lastOccValueLen = val.length;
+      lastOccByLine = new Map();
+      lastOccurrences = occs;
+      renderOccurrencesWindow();
+      applyGutterOccClasses();
+      emit('editor:occurrences', { symbol: null, occurrences: [], counts: { d: 0, r: 0, w: 0, rw: 0, total: 0 } });
+      return true;
+    }
+
     function updateOccurrences(force) {
       if (!occurrencesEl) return;
       const Symbols = Cobolt && Cobolt.Analyzer && Cobolt.Analyzer.Symbols;
@@ -496,6 +548,7 @@
       const sym = Symbols.resolveSymbolAt(val, analysisResult, pos.line, pos.column, cachedLines);
 
       if (!sym) {
+        if (applyWordHighlight(pos, val, force)) return;
         if (lastOccKey !== '') {
           lastOccKey = '';
           lastOccValueLen = val.length;

@@ -49,29 +49,50 @@
     return String(level);
   }
 
-  function formatFlowVerb(verb) {
-    const up = String(verb || '').trim().toUpperCase();
-    if (!up) return '';
-    if (up.startsWith('EXEC SQL ')) {
-      return 'ORACLE ' + up.slice(9).trim();
-    }
-    if (up.startsWith('CALL ')) {
-      return 'CALL';
-    }
-    if (up === 'READ INTO') return 'READ';
-    if (up === 'WRITE FROM') return 'WRITE';
-    if (up === 'REWRITE FROM') return 'REWRITE';
-    return up;
+  function getSourceLineSnippet(analysis, lineNum) {
+    if (!analysis || !Array.isArray(analysis.lines) || !lineNum) return '';
+    const ln = analysis.lines[lineNum - 1];
+    if (!ln) return '';
+    const code = typeof ln.codeArea === 'string'
+      ? ln.codeArea
+      : (typeof ln.raw === 'string' ? ln.raw.slice(7, 72) : '');
+    return code.trim();
   }
 
-  function formatContextVerb(context) {
-    const up = String(context || '').trim().toUpperCase();
-    if (!up) return '';
-    if (up.startsWith('EXEC SQL')) return 'ORACLE';
-    if (up.startsWith('CALL')) return 'CALL';
-    if (up.startsWith('FILE STATUS')) return 'FILE STATUS';
-    if (up.startsWith('PROCEDURE USING') || up.startsWith('PROCEDURE RETURNING')) return 'PROCEDURE';
-    return up.split(/\s+/)[0] || '';
+  function isIdentChar(ch) {
+    if (!ch) return false;
+    const c = ch.charCodeAt(0);
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || ch === '-' || ch === '_';
+  }
+
+  function highlightVarInCode(codeText, varName) {
+    const raw = String(codeText || '');
+    const target = String(varName || '').trim().toUpperCase();
+    if (!raw || !target) return esc(raw);
+
+    const upper = raw.toUpperCase();
+    let out = '';
+    let pos = 0;
+    const tLen = target.length;
+
+    while (pos < raw.length) {
+      const idx = upper.indexOf(target, pos);
+      if (idx === -1) {
+        out += esc(raw.slice(pos));
+        break;
+      }
+      const after = idx + tLen;
+      const beforeOk = idx === 0 || !isIdentChar(raw[idx - 1]);
+      const afterOk = after >= raw.length || !isIdentChar(raw[after]);
+      if (beforeOk && afterOk) {
+        out += esc(raw.slice(pos, idx)) + '<mark class="xref-code-hit">' + esc(raw.slice(idx, after)) + '</mark>';
+        pos = after;
+      } else {
+        out += esc(raw.slice(pos, idx + 1));
+        pos = idx + 1;
+      }
+    }
+    return out;
   }
 
   Cobolt.UI.VariablesPanel = {
@@ -207,15 +228,6 @@
           this._selectedId = null;
           this._lastSelectedName = null;
           this._renderList();
-          return;
-        }
-
-        const lineageVarBtn = e.target.closest('[data-lineage-var]');
-        if (lineageVarBtn) {
-          const targetVar = lineageVarBtn.getAttribute('data-lineage-var');
-          if (targetVar) {
-            this.focusVariable(targetVar);
-          }
           return;
         }
 
@@ -394,232 +406,117 @@
       const reads = Array.isArray(v.reads) ? v.reads : [];
       const writes = Array.isArray(v.writes) ? v.writes : [];
       const hasParent = Array.isArray(v.parentPath) && v.parentPath.length > 0;
-      const pathParts = hasParent ? v.parentPath.concat([v.name]) : [];
 
-      const meta = [];
-      if (v.pic) meta.push('<span>PIC <code>' + esc(v.pic) + '</code></span>');
-      if (v.usage) meta.push('<span>USAGE <code>' + esc(v.usage) + '</code></span>');
-      if (v.hasValue && v.value != null && v.value !== '') meta.push('<span>VALUE <code>' + esc(v.value) + '</code></span>');
-      if (v.occurs) meta.push('<span>OCCURS <code>' + esc(v.occurs) + '</code></span>');
-      if (v.redefines) meta.push('<span>REDEFINES <code>' + esc(v.redefines) + '</code></span>');
-      if (v.inDeclareSection) meta.push('<span class="badge badge-sql">DECLARE SECTION</span>');
+      const extraParts = [];
+      if (hasParent) extraParts.push(v.parentPath.join(' › '));
+      if (v.usage) extraParts.push('USAGE ' + v.usage);
+      if (v.hasValue && v.value != null && v.value !== '') extraParts.push('VALUE ' + v.value);
+      if (v.occurs) extraParts.push('OCCURS ' + v.occurs);
+      if (v.redefines) extraParts.push('REDEFINES ' + v.redefines);
+      if (v.inDeclareSection) extraParts.push('DECLARE SECTION');
 
-      const lin = (!v.isFiller && Cobolt.Analyzer && typeof Cobolt.Analyzer.getVariableLineage === 'function')
-        ? Cobolt.Analyzer.getVariableLineage(this._analysis, v.name)
-        : { upstream: [], downstream: [], indirectUpstream: [], indirectDownstream: [] };
+      const byLine = new Map();
+      const addRef = (line, kind, paragraph, context) => {
+        if (!line || line < 1) return;
+        let entry = byLine.get(line);
+        if (!entry) {
+          entry = {
+            line: line,
+            hasR: false,
+            hasW: false,
+            paragraph: paragraph || '',
+            context: context || ''
+          };
+          byLine.set(line, entry);
+        }
+        if (kind === 'R') entry.hasR = true;
+        else if (kind === 'W') entry.hasW = true;
+        if (!entry.paragraph && paragraph) entry.paragraph = paragraph;
+        if (!entry.context && context) entry.context = context;
+      };
 
-      const upByLine = new Map();
-      const downByLine = new Map();
-      lin.upstream.forEach((f) => {
-        if (!f || !f.line) return;
-        if (!upByLine.has(f.line)) upByLine.set(f.line, []);
-        upByLine.get(f.line).push(f);
-      });
-      lin.downstream.forEach((f) => {
-        if (!f || !f.line) return;
-        if (!downByLine.has(f.line)) downByLine.set(f.line, []);
-        downByLine.get(f.line).push(f);
-      });
-
-      const allRefs = [];
-      const refSeen = new Set();
       reads.forEach((r) => {
-        if (!r) return;
-        allRefs.push(Object.assign({ kind: 'R' }, r));
-        refSeen.add('R|' + (r.line || 0));
+        if (r) addRef(r.line, 'R', r.paragraph, r.context);
       });
       writes.forEach((w) => {
-        if (!w) return;
-        allRefs.push(Object.assign({ kind: 'W' }, w));
-        refSeen.add('W|' + (w.line || 0));
+        if (w) addRef(w.line, 'W', w.paragraph, w.context);
       });
 
-      // Ensure inherited group flows without a direct child ref also appear
-      lin.upstream.forEach((f) => {
-        if (f && f.viaGroup && f.line && !refSeen.has('W|' + f.line)) {
-          refSeen.add('W|' + f.line);
-          allRefs.push({ kind: 'W', line: f.line, paragraph: f.paragraph || 'PROCEDURE', context: f.verb });
-        }
-      });
-      lin.downstream.forEach((f) => {
-        if (f && f.viaGroup && f.line && !refSeen.has('R|' + f.line)) {
-          refSeen.add('R|' + f.line);
-          allRefs.push({ kind: 'R', line: f.line, paragraph: f.paragraph || 'PROCEDURE', context: f.verb });
-        }
-      });
+      // Include inherited group flows on lines without a direct child reference
+      if (!v.isFiller && Cobolt.Analyzer && typeof Cobolt.Analyzer.getVariableLineage === 'function') {
+        const lin = Cobolt.Analyzer.getVariableLineage(this._analysis, v.name);
+        lin.upstream.forEach((f) => {
+          if (f && f.viaGroup && f.line) addRef(f.line, 'W', f.paragraph || 'PROCEDURE', f.verb);
+        });
+        lin.downstream.forEach((f) => {
+          if (f && f.viaGroup && f.line) addRef(f.line, 'R', f.paragraph || 'PROCEDURE', f.verb);
+        });
+      }
 
-      allRefs.sort((a, b) => {
-        const lineDiff = (a.line || 0) - (b.line || 0);
-        if (lineDiff !== 0) return lineDiff;
-        return a.kind === b.kind ? 0 : (a.kind === 'W' ? -1 : 1);
+      const groupedRefs = Array.from(byLine.values()).sort((a, b) => a.line - b.line);
+      let totalR = 0;
+      let totalW = 0;
+      groupedRefs.forEach((item) => {
+        if (item.hasR) totalR++;
+        if (item.hasW) totalW++;
       });
 
       const refFilter = this._refFilter || 'all';
-      const totalR = allRefs.filter((r) => r.kind === 'R').length;
-      const totalW = allRefs.filter((r) => r.kind === 'W').length;
+      const filteredRefs = groupedRefs.filter((item) => {
+        if (refFilter === 'r') return item.hasR;
+        if (refFilter === 'w') return item.hasW;
+        return true;
+      });
 
-      const kindChipCls = {
-        var: 'is-var',
-        sql: 'is-sql',
-        file: 'is-file',
-        call: 'is-call',
-        literal: 'is-lit'
-      };
-      const kindTagLabel = {
-        sql: 'SQL',
-        file: 'FILE',
-        call: 'CALL',
-        literal: 'LIT'
-      };
-
-      const renderFlowChips = (flows, isUp) => {
-        if (!flows || !flows.length) return '';
-        const groups = new Map();
-        const seenFlow = new Set();
-
-        for (let i = 0; i < flows.length; i++) {
-          const f = flows[i];
-          const nodeKind = isUp ? f.fromKind : f.toKind;
-          const nodeName = isUp ? f.from : f.to;
-          const verbLabel = formatFlowVerb(f.verb);
-          const key = verbLabel + '|' + nodeKind + '|' + nodeName;
-          if (seenFlow.has(key)) continue;
-          seenFlow.add(key);
-
-          const cls = kindChipCls[nodeKind] || 'is-var';
-          const showKindTag = !(nodeKind === 'sql' && verbLabel.indexOf('ORACLE') === 0);
-          const tag = (showKindTag && kindTagLabel[nodeKind])
-            ? '<span class="xref-flow-tag">' + kindTagLabel[nodeKind] + '</span>'
-            : '';
-          const tip = (f.verb || '') + (f.viaGroup ? ' (vía ' + f.viaGroup + ')' : '');
-
-          const chipHtml = nodeKind === 'var'
-            ? '<button type="button" class="xref-flow-chip ' + cls + '" data-lineage-var="' + esc(nodeName) + '" ' +
-                'title="Ver ' + esc(nodeName) + (tip ? ' · ' + esc(tip) : '') + '">' +
-                esc(nodeName) +
-              '</button>'
-            : '<span class="xref-flow-chip ' + cls + '" title="' + esc(tip) + '">' +
-                tag + esc(nodeName) +
-              '</span>';
-
-          if (!groups.has(verbLabel)) groups.set(verbLabel, []);
-          groups.get(verbLabel).push(chipHtml);
-        }
-
-        if (groups.size === 0) return '';
-        const rows = [];
-        groups.forEach((chipList, verbLabel) => {
-          rows.push(
-            '<div class="xref-flow-row">' +
-              '<span class="xref-flow-arrow">' + (isUp ? '←' : '→') + '</span>' +
-              (verbLabel ? '<span class="xref-flow-verb">' + esc(verbLabel) + '</span>' : '') +
-              chipList.join('') +
-            '</div>'
-          );
-        });
-        return rows.join('');
-      };
-
-      const renderIndirectRow = (items, arrow, label) => {
-        if (!items || !items.length) return '';
-        const chips = items.slice(0, 4).map((it) => {
-          if (it.kind === 'var') {
-            return (
-              '<button type="button" class="xref-flow-chip is-var" data-lineage-var="' + esc(it.name) + '" ' +
-                'title="Vía ' + esc(it.via) + ' (' + it.hops + ' pasos)">' + esc(it.name) + '</button>'
-            );
-          }
-          const tag = kindTagLabel[it.kind] ? '<span class="xref-flow-tag">' + kindTagLabel[it.kind] + '</span>' : '';
-          const cls = kindChipCls[it.kind] || 'is-lit';
-          return (
-            '<span class="xref-flow-chip ' + cls + '" title="Vía ' + esc(it.via) + ' (' + it.hops + ' pasos)">' +
-              tag + esc(it.name) +
-            '</span>'
-          );
-        }).join('');
-        return (
-          '<div class="lineage-chain">' +
-            '<span class="muted-text">' + arrow + ' ' + esc(label) + ':</span>' +
-            chips +
-          '</div>'
-        );
-      };
-
-      const buildRefsBody = () => {
-        const filteredRefs = allRefs.filter((ref) => {
-          if (refFilter === 'r') return ref.kind === 'R';
-          if (refFilter === 'w') return ref.kind === 'W';
-          return true;
-        });
-
-        const headerHtml =
-          '<div class="xref-refs-header">' +
-            '<span class="impact-label">Referencias · ' + allRefs.length + '</span>' +
+      const headerHtml =
+        '<div class="var-detail-header">' +
+          '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
+            '<span class="impact-label">Usos · ' + groupedRefs.length + '</span>' +
             ((totalR > 0 && totalW > 0)
               ? '<div class="var-ref-filters">' +
-                  '<button type="button" class="var-ref-filter' + (refFilter === 'all' ? ' active' : '') + '" data-var-ref-filter="all">Todas (' + allRefs.length + ')</button>' +
-                  '<button type="button" class="var-ref-filter' + (refFilter === 'r' ? ' active' : '') + '" data-var-ref-filter="r">R (' + totalR + ')</button>' +
-                  '<button type="button" class="var-ref-filter' + (refFilter === 'w' ? ' active' : '') + '" data-var-ref-filter="w">W (' + totalW + ')</button>' +
+                  '<button type="button" class="var-ref-filter' + (refFilter === 'all' ? ' active' : '') + '" data-var-ref-filter="all">Todas</button>' +
+                  '<button type="button" class="var-ref-filter' + (refFilter === 'r' ? ' active' : '') + '" data-var-ref-filter="r">R ' + totalR + '</button>' +
+                  '<button type="button" class="var-ref-filter' + (refFilter === 'w' ? ' active' : '') + '" data-var-ref-filter="w">W ' + totalW + '</button>' +
                 '</div>'
               : '') +
-          '</div>';
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:4px">' +
+            '<button type="button" class="mini-btn" data-jump-line="' + esc(v.line) + '" title="Ir a declaración">Ln ' + esc(v.line) + '</button>' +
+            (!v.isFiller
+              ? '<button type="button" class="mini-btn" data-var-rename="' + esc(v.name) + '" title="Renombrar (F2)">F2</button>'
+              : '') +
+            '<button type="button" class="mini-btn" data-var-detail-close title="Cerrar">✕</button>' +
+          '</div>' +
+        '</div>';
 
-        const listHtml = filteredRefs.length
-          ? '<div class="xref-list">' +
-              filteredRefs.map((ref) => {
-                const para = ref.paragraph ? esc(ref.paragraph) : 'PROCEDURE';
-                const tagCls = ref.kind === 'W' ? 'xref-tag-w' : 'xref-tag-r';
-                const isWrite = ref.kind === 'W';
-                const lineFlows = isWrite ? upByLine.get(ref.line) : downByLine.get(ref.line);
-                const flowHtml = renderFlowChips(lineFlows, isWrite);
-                const hasOracleFlow = Boolean(flowHtml && flowHtml.indexOf('ORACLE') !== -1);
-                const hv = (ref.isHostVar && !hasOracleFlow) ? '<span class="badge badge-sql">:SQL</span>' : '';
-                const ctxVerb = !flowHtml ? formatContextVerb(ref.context) : '';
-                const ctxHtml = ctxVerb ? '<span class="xref-ctx-verb">' + esc(ctxVerb) + '</span>' : '';
+      const extraHtml = extraParts.length
+        ? '<div class="var-detail-extra" title="' + esc(extraParts.join(' · ')) + '">' + esc(extraParts.join(' · ')) + '</div>'
+        : '';
 
-                return (
-                  '<div class="xref-item" role="button" tabindex="0" data-jump-line="' + esc(ref.line) + '" title="' + esc(ref.context || '') + '">' +
-                    '<div class="xref-item-main">' +
-                      '<span class="' + tagCls + '">' + ref.kind + '</span>' +
-                      '<span class="xref-line">Ln ' + esc(ref.line) + '</span>' +
-                      '<span class="xref-para">' + para + '</span>' +
-                      hv +
-                      ctxHtml +
-                    '</div>' +
-                    flowHtml +
-                  '</div>'
-                );
-              }).join('') +
-            '</div>'
-          : '<div class="muted-text" style="padding:4px 2px">Sin referencias en PROCEDURE DIVISION</div>';
+      const listHtml = filteredRefs.length
+        ? '<div class="xref-list">' +
+            filteredRefs.map((item) => {
+              const kind = (item.hasR && item.hasW) ? 'RW' : (item.hasW ? 'W' : 'R');
+              const tagCls = kind === 'W' ? 'xref-tag-w' : (kind === 'RW' ? 'xref-tag-rw' : 'xref-tag-r');
+              const snippet = getSourceLineSnippet(this._analysis, item.line) || item.context || item.paragraph || '';
+              const tip = (item.paragraph ? item.paragraph + ' · ' : '') + 'Ln ' + item.line + (snippet ? '\n' + snippet : '');
 
-        const indirectHtml =
-          renderIndirectRow(lin.indirectUpstream, '←', 'Indirecto') +
-          renderIndirectRow(lin.indirectDownstream, '→', 'Indirecto');
-
-        return headerHtml + listHtml + indirectHtml;
-      };
+              return (
+                '<button type="button" class="xref-code-row" data-jump-line="' + esc(item.line) + '" title="' + esc(tip) + '">' +
+                  '<span class="' + tagCls + '">' + kind + '</span>' +
+                  '<span class="xref-line-num">' + esc(item.line) + '</span>' +
+                  '<span class="xref-code-text">' + highlightVarInCode(snippet, v.name) + '</span>' +
+                '</button>'
+              );
+            }).join('') +
+          '</div>'
+        : '<div class="muted-text" style="padding:2px 4px;font-size:11px">Sin usos en PROCEDURE DIVISION</div>';
 
       return (
-        '<div class="var-detail-card" role="region" aria-label="Detalle de ' + esc(v.name) + '">' +
-          '<div class="var-detail-header">' +
-            '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
-              '<span class="var-level">' + esc(formatLevel(v.level)) + '</span>' +
-              '<strong style="font-family:var(--font-mono);font-size:12px">' + esc(v.name) + '</strong>' +
-              '<button type="button" class="mini-btn" data-jump-line="' + esc(v.line) + '" title="Ir a declaración">Ln ' + esc(v.line) + '</button>' +
-            '</div>' +
-            '<div style="display:flex;align-items:center;gap:4px">' +
-              (!v.isFiller
-                ? '<button type="button" class="mini-btn" data-var-rename="' + esc(v.name) + '" title="Renombrar en todo el archivo (F2)">Renombrar</button>'
-                : '') +
-              '<button type="button" class="mini-btn" data-var-detail-close title="Cerrar detalle">✕</button>' +
-            '</div>' +
-          '</div>' +
-          (hasParent
-            ? '<div class="muted-text" style="font-family:var(--font-mono);font-size:11px" title="Ruta jerárquica">' + esc(pathParts.join(' › ')) + '</div>'
-            : '') +
-          (meta.length ? '<div class="var-detail-meta">' + meta.join('') + '</div>' : '') +
-          buildRefsBody() +
+        '<div class="var-detail-card" role="region" aria-label="Usos de ' + esc(v.name) + '">' +
+          headerHtml +
+          extraHtml +
+          listHtml +
         '</div>'
       );
     }

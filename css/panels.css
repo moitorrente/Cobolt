@@ -246,14 +246,23 @@
 
 /* Variable Detail & Cross-References Card */
 .var-detail-card {
-  margin: 6px 2px 10px;
-  padding: 10px 11px;
+  margin: 4px 2px 8px;
+  padding: 7px 8px;
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.var-detail-extra {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .var-detail-header {
@@ -349,9 +358,73 @@
 .xref-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 260px;
+  gap: 2px;
+  max-height: 300px;
   overflow-y: auto;
+}
+
+.xref-code-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: var(--bg-surface);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.xref-code-row:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+
+.xref-line-num {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 26px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.xref-code-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.xref-code-hit {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 2px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+.xref-tag-rw {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
 }
 
 .xref-item {

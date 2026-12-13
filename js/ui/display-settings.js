@@ -142,6 +142,36 @@
       key: 'dimMargins',
       title: 'Atenuar márgenes (1-6 y 73-80)',
       hint: 'Reduce opacidad de secuencia e identificación'
+    },
+    {
+      key: 'dimComments',
+      title: 'Atenuar comentarios',
+      hint: 'Líneas con * o / en columna 7 menos llamativas'
+    },
+    {
+      key: 'showGutterDots',
+      title: 'Puntos de problemas en el margen',
+      hint: 'Indicadores de error/aviso junto al número de línea'
+    },
+    {
+      key: 'highlightWord',
+      title: 'Resaltar palabra bajo el cursor',
+      hint: 'Marca todas las apariciones de verbos, literales o palabras sueltas'
+    },
+    {
+      key: 'showWhitespace',
+      title: 'Mostrar espacios (puntos tenues)',
+      hint: 'Ayuda a detectar espacios sobrantes antes de la columna 72'
+    },
+    {
+      key: 'showTrailing',
+      title: 'Resaltar espacios al final de línea',
+      hint: 'Marca los espacios finales sobrantes de cada línea'
+    },
+    {
+      key: 'showStatusBar',
+      title: 'Barra de estado inferior',
+      hint: 'Posición del cursor, área, líneas y problemas'
     }
   ];
 
@@ -157,7 +187,13 @@
     showActiveLine: true,
     showOccurrences: true,
     showLineDiags: true,
-    dimMargins: false
+    dimMargins: false,
+    dimComments: false,
+    showGutterDots: true,
+    showStatusBar: true,
+    highlightWord: true,
+    showWhitespace: false,
+    showTrailing: false
   };
 
   function safeGet(key) {
@@ -210,7 +246,13 @@
       showActiveLine: typeof src.showActiveLine === 'boolean' ? src.showActiveLine : DEFAULT_SETTINGS.showActiveLine,
       showOccurrences: typeof src.showOccurrences === 'boolean' ? src.showOccurrences : DEFAULT_SETTINGS.showOccurrences,
       showLineDiags: typeof src.showLineDiags === 'boolean' ? src.showLineDiags : DEFAULT_SETTINGS.showLineDiags,
-      dimMargins: typeof src.dimMargins === 'boolean' ? src.dimMargins : DEFAULT_SETTINGS.dimMargins
+      dimMargins: typeof src.dimMargins === 'boolean' ? src.dimMargins : DEFAULT_SETTINGS.dimMargins,
+      dimComments: typeof src.dimComments === 'boolean' ? src.dimComments : DEFAULT_SETTINGS.dimComments,
+      showGutterDots: typeof src.showGutterDots === 'boolean' ? src.showGutterDots : DEFAULT_SETTINGS.showGutterDots,
+      showStatusBar: typeof src.showStatusBar === 'boolean' ? src.showStatusBar : DEFAULT_SETTINGS.showStatusBar,
+      highlightWord: typeof src.highlightWord === 'boolean' ? src.highlightWord : DEFAULT_SETTINGS.highlightWord,
+      showWhitespace: typeof src.showWhitespace === 'boolean' ? src.showWhitespace : DEFAULT_SETTINGS.showWhitespace,
+      showTrailing: typeof src.showTrailing === 'boolean' ? src.showTrailing : DEFAULT_SETTINGS.showTrailing
     };
   }
 
@@ -221,6 +263,7 @@
     _open: false,
     _bound: false,
     _rendered: false,
+    _tab: 'look',
 
     init(options) {
       const opts = options || {};
@@ -309,7 +352,11 @@
         prev.fontSize !== next.fontSize ||
         prev.lineDensity !== next.lineDensity ||
         prev.fontFamily !== next.fontFamily ||
-        prev.showRuler !== next.showRuler;
+        prev.showRuler !== next.showRuler ||
+        prev.showStatusBar !== next.showStatusBar ||
+        prev.showWhitespace !== next.showWhitespace ||
+        prev.showTrailing !== next.showTrailing ||
+        prev.highlightWord !== next.highlightWord;
 
       this._settings = next;
       this._persist();
@@ -362,6 +409,13 @@
       root.classList.toggle('cobolt-hide-occurrences', !s.showOccurrences);
       root.classList.toggle('cobolt-hide-line-diags', !s.showLineDiags);
       root.classList.toggle('cobolt-dim-margins', Boolean(s.dimMargins));
+      root.classList.toggle('cobolt-dim-comments', Boolean(s.dimComments));
+      root.classList.toggle('cobolt-hide-gutter-dots', !s.showGutterDots);
+      root.classList.toggle('cobolt-hide-statusbar', !s.showStatusBar);
+      root.classList.toggle('cobolt-hide-word-hl', !s.highlightWord);
+      if (Cobolt.Highlighter && typeof Cobolt.Highlighter.setOptions === 'function') {
+        Cobolt.Highlighter.setOptions({ showWhitespace: s.showWhitespace, showTrailing: s.showTrailing });
+      }
     },
 
     _notifyChange() {
@@ -379,6 +433,13 @@
           const closeBtn = e.target.closest('[data-ds-close]');
           if (closeBtn) {
             this.close();
+            return;
+          }
+
+          const tabBtn = e.target.closest('[data-ds-tab]');
+          if (tabBtn) {
+            this._tab = tabBtn.getAttribute('data-ds-tab') || 'look';
+            this._syncControls();
             return;
           }
 
@@ -458,6 +519,15 @@
       const s = this._settings;
       const densityObj = findById(LINE_DENSITIES, s.lineDensity);
       const lineHeightPx = Math.round(s.fontSize * densityObj.ratio);
+
+      this._panelEl.querySelectorAll('[data-ds-tab]').forEach((btn) => {
+        const active = btn.getAttribute('data-ds-tab') === this._tab;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+      this._panelEl.querySelectorAll('[data-ds-pane]').forEach((pane) => {
+        pane.hidden = pane.getAttribute('data-ds-pane') !== this._tab;
+      });
 
       this._panelEl.querySelectorAll('[data-ds-theme]').forEach((btn) => {
         const active = btn.getAttribute('data-ds-theme') === s.theme;
@@ -550,11 +620,10 @@
       const togglesHtml = TOGGLE_ITEMS.map((item) => {
         const checked = Boolean(s[item.key]);
         return (
-          '<button type="button" class="display-toggle-row" role="switch" ' +
+          '<button type="button" class="display-toggle-row" role="switch" title="' + esc(item.hint) + '" ' +
             'aria-checked="' + String(checked) + '" data-ds-toggle="' + esc(item.key) + '">' +
             '<span class="display-toggle-text">' +
               '<span class="display-toggle-title">' + esc(item.title) + '</span>' +
-              '<span class="display-toggle-hint">' + esc(item.hint) + '</span>' +
             '</span>' +
             '<span class="toggle-switch" aria-hidden="true"></span>' +
           '</button>'
@@ -569,7 +638,13 @@
           '</div>' +
           '<button type="button" class="mini-btn" data-ds-close title="Cerrar (Esc)">✕</button>' +
         '</div>' +
+        '<div class="display-tabs" role="tablist">' +
+          '<button type="button" class="display-tab" role="tab" data-ds-tab="look">Apariencia</button>' +
+          '<button type="button" class="display-tab" role="tab" data-ds-tab="text">Texto</button>' +
+          '<button type="button" class="display-tab" role="tab" data-ds-tab="aids">Ayudas</button>' +
+        '</div>' +
         '<div class="display-panel-body">' +
+          '<div class="display-pane" data-ds-pane="look">' +
           '<section class="display-section">' +
             '<div class="display-section-title">Tema de interfaz</div>' +
             '<div class="display-segmented" role="group" aria-label="Tema de interfaz">' +
@@ -583,6 +658,8 @@
             '<div class="display-section-title">Resaltado de sintaxis COBOL</div>' +
             '<div class="syntax-grid">' + syntaxHtml + '</div>' +
           '</section>' +
+          '</div>' +
+          '<div class="display-pane" data-ds-pane="text" hidden>' +
           '<section class="display-section">' +
             '<div class="display-section-title">Tipografía del editor</div>' +
             '<div class="display-row">' +
@@ -604,10 +681,13 @@
               '<div class="display-segmented" style="min-width:196px">' + densityHtml + '</div>' +
             '</div>' +
           '</section>' +
+          '</div>' +
+          '<div class="display-pane" data-ds-pane="aids" hidden>' +
           '<section class="display-section">' +
             '<div class="display-section-title">Guías y ayudas visuales</div>' +
             '<div class="display-toggle-list">' + togglesHtml + '</div>' +
           '</section>' +
+          '</div>' +
         '</div>' +
         '<div class="display-panel-footer">' +
           '<button type="button" class="btn btn-sm btn-ghost" data-ds-reset>Restablecer</button>' +

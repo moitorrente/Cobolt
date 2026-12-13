@@ -673,3 +673,35 @@ html.cobolt-dim-margins .tok-id-area {
 html.cobolt-hide-occurrences .editor-occurrences {
   display: none;
 }
+
+html.cobolt-dim-comments .tok-comment {
+  opacity: 0.55;
+}
+
+html.cobolt-hide-gutter-dots .gutter-diag-dot {
+  display: none;
+}
+
+html.cobolt-hide-statusbar .statusbar {
+  display: none;
+}
+
+.occ-box.occ-word {
+  background: var(--occ-read-bg);
+  border-color: var(--occ-read-border);
+}
+
+html.cobolt-hide-word-hl .occ-box.occ-word {
+  display: none;
+}
+
+.tok-ws {
+  background-image: radial-gradient(circle at 50% 50%, var(--ws-dot, rgba(128, 128, 128, 0.55)) 0.9px, transparent 1.3px);
+  background-size: var(--col-w, 1ch) 100%;
+  background-repeat: repeat-x;
+}
+
+.tok-trail {
+  background-color: var(--color-warning-bg);
+  box-shadow: inset 0 -1px 0 var(--color-warning-border);
+}
