@@ -67,19 +67,33 @@
           <span>Formato</span>
         </button>
         <div class="dropdown-wrap">
-          <button id="btn-diff" class="icon-btn" title="Comparar cambios (Diff)">
+          <button id="btn-diff" class="icon-btn" title="Comparar cambios (Diff)" aria-haspopup="menu" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><line x1="5" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="19" y2="9"/><line x1="16" y1="13" x2="19" y2="13"/></svg>
             <span>Diff</span>
+            <svg class="btn-caret" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-          <div id="diff-menu" class="dropdown-menu" hidden>
+          <div id="diff-menu" class="dropdown-menu diff-dropdown-menu" role="menu" aria-label="Comparador de cambios" hidden>
             <div class="dropdown-header">Comparador de cambios</div>
-            <button type="button" class="dropdown-item" data-diff-action="current">
-              <span class="dropdown-item-title">Diff del archivo actual</span>
-              <span class="dropdown-item-desc">Compara el editor con su original o con otro archivo.</span>
+            <button type="button" class="dropdown-item diff-menu-item" role="menuitem" data-diff-action="current">
+              <span class="diff-menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="12" y1="10" x2="12" y2="16"/><line x1="9" y1="18" x2="15" y2="18"/></svg>
+              </span>
+              <span class="diff-menu-copy">
+                <span class="dropdown-item-title">Archivo actual</span>
+                <span class="dropdown-item-desc">Contra original o contra otro archivo local</span>
+              </span>
+              <span class="diff-menu-arrow" aria-hidden="true">›</span>
             </button>
-            <button type="button" class="dropdown-item" data-diff-action="two-files">
-              <span class="dropdown-item-title">Comparar dos archivos…</span>
-              <span class="dropdown-item-desc">Compara dos archivos locales cualesquiera (A vs. B).</span>
+            <div class="dropdown-sep" role="separator"></div>
+            <button type="button" class="dropdown-item diff-menu-item" role="menuitem" data-diff-action="two-files">
+              <span class="diff-menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.4"/><rect x="14" y="4" width="7" height="16" rx="1.4"/><line x1="5" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="19" y2="9"/><line x1="16" y1="13" x2="19" y2="13"/></svg>
+              </span>
+              <span class="diff-menu-copy">
+                <span class="dropdown-item-title">Dos archivos (A vs. B)</span>
+                <span class="dropdown-item-desc">Compara dos archivos cualesquiera sin tocar el editor</span>
+              </span>
+              <span class="diff-menu-arrow" aria-hidden="true">›</span>
             </button>
           </div>
         </div>

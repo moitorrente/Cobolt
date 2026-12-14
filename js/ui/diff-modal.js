@@ -441,6 +441,9 @@
     _callbacks: {},
     _open: false,
     _bound: false,
+    _els: null,
+    _lastToolbarHtml: '',
+    _lastPaneHeadersHtml: '',
     _state: {
       mode: 'current',        // 'current' | 'two-files'
       currentBase: 'baseline',// 'baseline' | 'file' (used when mode === 'current')
@@ -512,6 +515,8 @@
       }
       if (this._open) {
         this._recomputeAndRender();
+      } else if (this._els && this._els.scroll) {
+        this._els.scroll.innerHTML = '';
       }
       return before;
     },
@@ -707,7 +712,7 @@
         const viewBtn = e.target.closest('[data-diff-view]');
         if (viewBtn) {
           this._state.viewMode = viewBtn.getAttribute('data-diff-view') || 'split';
-          this._renderModal();
+          this._renderModal({ preserveScroll: true });
           return;
         }
 
@@ -716,14 +721,14 @@
           const key = optBtn.getAttribute('data-diff-opt');
           if (key === 'onlyChanges') {
             this._state.onlyChanges = !this._state.onlyChanges;
-            this._renderModal();
+            this._renderModal({ preserveScroll: true });
             return;
           }
           if (key === 'ignoreMargins' || key === 'ignoreWhitespace') {
             this._state[key] = !this._state[key];
             this._state.activeHunkIdx = 0;
             this._state.expandedGaps = new Set();
-            this._recomputeAndRender();
+            this._recomputeAndRender({ preserveScroll: true });
             return;
           }
         }
@@ -745,14 +750,14 @@
           const gapKey = foldBtn.getAttribute('data-diff-fold');
           if (gapKey) {
             this._state.expandedGaps.add(gapKey);
-            this._renderModal();
+            this._renderModal({ preserveScroll: true });
           }
           return;
         }
 
         if (e.target.closest('[data-diff-more-rows]')) {
           this._state.rowRenderLimit = (this._state.rowRenderLimit || DEFAULT_ROW_LIMIT) + DEFAULT_ROW_LIMIT;
-          this._renderModal();
+          this._renderModal({ preserveScroll: true });
           return;
         }
 
@@ -852,7 +857,7 @@
         });
     },
 
-    _recomputeAndRender() {
+    _recomputeAndRender(renderOpts) {
       const s = this._state;
       s.rowRenderLimit = DEFAULT_ROW_LIMIT;
 
@@ -861,7 +866,7 @@
           s.diffData = null;
           s.leftLabel = s.fileA ? s.fileA.name : 'Archivo A';
           s.rightLabel = s.fileB ? s.fileB.name : 'Archivo B';
-          this._renderModal();
+          this._renderModal(renderOpts);
           return;
         }
 
@@ -880,7 +885,7 @@
         if (s.activeHunkIdx >= s.diffData.hunks.length) {
           s.activeHunkIdx = 0;
         }
-        this._renderModal();
+        this._renderModal(renderOpts);
         return;
       }
 
@@ -915,13 +920,57 @@
       if (s.activeHunkIdx >= s.diffData.hunks.length) {
         s.activeHunkIdx = 0;
       }
-      this._renderModal();
+      this._renderModal(renderOpts);
     },
 
-    _renderModal() {
+    _ensureShell() {
       const modal = this._modalEl;
-      if (!modal) return;
+      if (!modal) return null;
+      if (this._els && this._els.dialog && modal.contains(this._els.dialog)) {
+        return this._els;
+      }
+
+      modal.innerHTML =
+        '<div class="modal-dialog modal-diff" role="dialog" aria-modal="true" aria-label="Comparador de cambios">' +
+          '<div class="modal-header">' +
+            '<h2 class="modal-title" data-diff-title></h2>' +
+            '<div class="diff-header-actions">' +
+              '<span class="muted-text diff-header-hint" data-diff-hint></span>' +
+              '<button type="button" class="mini-btn" data-diff-close title="Cerrar (Esc)">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="diff-mode-tabs" role="tablist" aria-label="Modo de comparación">' +
+            '<button type="button" class="diff-mode-tab" role="tab" aria-selected="true" data-diff-mode="current">Diff del archivo actual</button>' +
+            '<button type="button" class="diff-mode-tab" role="tab" aria-selected="false" data-diff-mode="two-files">Comparar dos archivos</button>' +
+          '</div>' +
+          '<div class="diff-toolbar" data-diff-toolbar></div>' +
+          '<div class="diff-pane-headers-slot" data-diff-pane-headers></div>' +
+          '<div class="diff-scroll" data-diff-scroll></div>' +
+        '</div>';
+
+      this._els = {
+        dialog: modal.querySelector('.modal-diff'),
+        title: modal.querySelector('[data-diff-title]'),
+        hint: modal.querySelector('[data-diff-hint]'),
+        tabCurrent: modal.querySelector('[data-diff-mode="current"]'),
+        tabTwoFiles: modal.querySelector('[data-diff-mode="two-files"]'),
+        toolbar: modal.querySelector('[data-diff-toolbar]'),
+        paneHeaders: modal.querySelector('[data-diff-pane-headers]'),
+        scroll: modal.querySelector('[data-diff-scroll]')
+      };
+      this._lastToolbarHtml = '';
+      this._lastPaneHeadersHtml = '';
+      return this._els;
+    },
+
+    _renderModal(options) {
+      const els = this._ensureShell();
+      if (!els) return;
       const s = this._state;
+      const preserveScroll = Boolean(options && options.preserveScroll);
+      const prevTop = preserveScroll ? els.scroll.scrollTop : 0;
+      const prevLeft = preserveScroll ? els.scroll.scrollLeft : 0;
+
       const isTwoFiles = s.mode === 'two-files';
       const needsPicker = isTwoFiles && (!s.fileA || !s.fileB);
       const data = s.diffData || { rows: [], stats: { added: 0, removed: 0, modified: 0 }, hunks: [] };
@@ -966,14 +1015,6 @@
           : this._renderSplitBody(data.rows, segments, s.activeHunkIdx, s.swapped, allowEditorJump, limit);
       }
 
-      const modeTabsHtml =
-        '<div class="diff-mode-tabs" role="tablist" aria-label="Modo de comparación">' +
-          '<button type="button" class="diff-mode-tab' + (!isTwoFiles ? ' active' : '') + '" role="tab" ' +
-            'aria-selected="' + String(!isTwoFiles) + '" data-diff-mode="current">Diff del archivo actual</button>' +
-          '<button type="button" class="diff-mode-tab' + (isTwoFiles ? ' active' : '') + '" role="tab" ' +
-            'aria-selected="' + String(isTwoFiles) + '" data-diff-mode="two-files">Comparar dos archivos</button>' +
-        '</div>';
-
       const sourceGroupHtml = isTwoFiles
         ? '<div class="diff-toolbar-group">' +
             '<button type="button" class="filter-pill' + (s.fileA ? ' active' : '') + '" data-diff-pick-slot="a">' +
@@ -997,31 +1038,29 @@
               : '') +
           '</div>';
 
-      const toolbarHtml =
-        '<div class="diff-toolbar">' +
-          sourceGroupHtml +
-          '<div class="diff-toolbar-group">' +
-            '<button type="button" class="filter-pill' + (s.viewMode === 'split' ? ' active' : '') + '" data-diff-view="split">Lado a lado</button>' +
-            '<button type="button" class="filter-pill' + (s.viewMode === 'unified' ? ' active' : '') + '" data-diff-view="unified">Unificado</button>' +
-          '</div>' +
-          '<div class="diff-toolbar-group">' +
-            '<button type="button" class="filter-pill' + (s.onlyChanges ? ' active' : '') + '" data-diff-opt="onlyChanges" title="Mostrar solo líneas modificadas con contexto">Solo cambios</button>' +
-            '<button type="button" class="filter-pill' + (s.ignoreMargins ? ' active' : '') + '" data-diff-opt="ignoreMargins" title="Ignorar columnas 1-6 (secuencia) y 73-80 (marca)">Solo cols 7–72</button>' +
-            '<button type="button" class="filter-pill' + (s.ignoreWhitespace ? ' active' : '') + '" data-diff-opt="ignoreWhitespace" title="Ignorar diferencias de espacios">Ignorar espacios</button>' +
-          '</div>' +
-          '<div class="diff-toolbar-group" style="margin-left:auto">' +
-            '<span class="diff-stat diff-stat-add" title="Líneas añadidas">+' + stats.added + '</span>' +
-            '<span class="diff-stat diff-stat-del" title="Líneas eliminadas">−' + stats.removed + '</span>' +
-            '<span class="diff-stat diff-stat-mod" title="Líneas modificadas">~' + stats.modified + '</span>' +
-            (hunkCount > 0
-              ? '<button type="button" class="mini-btn" data-diff-nav="-1" title="Cambio anterior">↑</button>' +
-                '<span class="muted-text" style="font-family:var(--font-mono);font-size:11px;min-width:44px;text-align:center" data-diff-hunk-counter>' +
-                  (s.activeHunkIdx + 1) + ' / ' + hunkCount +
-                '</span>' +
-                '<button type="button" class="mini-btn" data-diff-nav="1" title="Siguiente cambio">↓</button>'
-              : '') +
-            '<button type="button" class="btn btn-sm btn-ghost" data-diff-copy ' + (hunkCount === 0 ? 'disabled' : '') + '>Copiar .diff</button>' +
-          '</div>' +
+      const toolbarInnerHtml =
+        sourceGroupHtml +
+        '<div class="diff-toolbar-group">' +
+          '<button type="button" class="filter-pill' + (s.viewMode === 'split' ? ' active' : '') + '" data-diff-view="split">Lado a lado</button>' +
+          '<button type="button" class="filter-pill' + (s.viewMode === 'unified' ? ' active' : '') + '" data-diff-view="unified">Unificado</button>' +
+        '</div>' +
+        '<div class="diff-toolbar-group">' +
+          '<button type="button" class="filter-pill' + (s.onlyChanges ? ' active' : '') + '" data-diff-opt="onlyChanges" title="Mostrar solo líneas modificadas con contexto">Solo cambios</button>' +
+          '<button type="button" class="filter-pill' + (s.ignoreMargins ? ' active' : '') + '" data-diff-opt="ignoreMargins" title="Ignorar columnas 1-6 (secuencia) y 73-80 (marca)">Solo cols 7–72</button>' +
+          '<button type="button" class="filter-pill' + (s.ignoreWhitespace ? ' active' : '') + '" data-diff-opt="ignoreWhitespace" title="Ignorar diferencias de espacios">Ignorar espacios</button>' +
+        '</div>' +
+        '<div class="diff-toolbar-group" style="margin-left:auto">' +
+          '<span class="diff-stat diff-stat-add" title="Líneas añadidas">+' + stats.added + '</span>' +
+          '<span class="diff-stat diff-stat-del" title="Líneas eliminadas">−' + stats.removed + '</span>' +
+          '<span class="diff-stat diff-stat-mod" title="Líneas modificadas">~' + stats.modified + '</span>' +
+          (hunkCount > 0
+            ? '<button type="button" class="mini-btn" data-diff-nav="-1" title="Cambio anterior">↑</button>' +
+              '<span class="muted-text" style="font-family:var(--font-mono);font-size:11px;min-width:44px;text-align:center" data-diff-hunk-counter>' +
+                (s.activeHunkIdx + 1) + ' / ' + hunkCount +
+              '</span>' +
+              '<button type="button" class="mini-btn" data-diff-nav="1" title="Siguiente cambio">↓</button>'
+            : '') +
+          '<button type="button" class="btn btn-sm btn-ghost" data-diff-copy ' + (hunkCount === 0 ? 'disabled' : '') + '>Copiar .diff</button>' +
         '</div>';
 
       const leftSlot = s.swapped ? 'b' : 'a';
@@ -1058,20 +1097,28 @@
         ? 'Arrastra uno o dos archivos locales para compararlos sin tocar el editor'
         : 'Clic en un número de línea para saltar al editor · Arrastra un archivo para comparar contra el editor';
 
-      modal.innerHTML =
-        '<div class="modal-dialog modal-diff" role="dialog" aria-modal="true" aria-label="' + esc(modalTitle) + '">' +
-          '<div class="modal-header">' +
-            '<h2 class="modal-title">' + esc(modalTitle) + '</h2>' +
-            '<div style="display:flex;align-items:center;gap:8px">' +
-              '<span class="muted-text" style="font-size:11px">' + esc(headerHint) + '</span>' +
-              '<button type="button" class="mini-btn" data-diff-close title="Cerrar (Esc)">✕</button>' +
-            '</div>' +
-          '</div>' +
-          modeTabsHtml +
-          toolbarHtml +
-          paneHeadersHtml +
-          '<div class="diff-scroll">' + bodyHtml + '</div>' +
-        '</div>';
+      els.dialog.setAttribute('aria-label', modalTitle);
+      els.title.textContent = modalTitle;
+      els.hint.textContent = headerHint;
+
+      els.tabCurrent.classList.toggle('active', !isTwoFiles);
+      els.tabCurrent.setAttribute('aria-selected', String(!isTwoFiles));
+      els.tabTwoFiles.classList.toggle('active', isTwoFiles);
+      els.tabTwoFiles.setAttribute('aria-selected', String(isTwoFiles));
+
+      if (toolbarInnerHtml !== this._lastToolbarHtml) {
+        els.toolbar.innerHTML = toolbarInnerHtml;
+        this._lastToolbarHtml = toolbarInnerHtml;
+      }
+
+      if (paneHeadersHtml !== this._lastPaneHeadersHtml) {
+        els.paneHeaders.innerHTML = paneHeadersHtml;
+        this._lastPaneHeadersHtml = paneHeadersHtml;
+      }
+
+      els.scroll.innerHTML = bodyHtml;
+      els.scroll.scrollTop = prevTop;
+      els.scroll.scrollLeft = prevLeft;
     },
 
     _renderSplitBody(rows, segments, activeHunkIdx, swapped, allowEditorJump, rowLimit) {

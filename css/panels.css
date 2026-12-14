@@ -1164,6 +1164,20 @@
   flex-direction: column;
 }
 
+.diff-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.diff-header-hint {
+  font-size: 11px;
+}
+
+.diff-pane-headers-slot:empty {
+  display: none;
+}
+
 .diff-mode-tabs {
   display: flex;
   gap: 2px;

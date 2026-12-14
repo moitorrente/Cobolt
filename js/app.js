@@ -565,18 +565,24 @@
         });
       }
 
+      const setDiffMenuOpen = (isOpen) => {
+        if (!this._els.diffMenu || !this._els.btnDiff) return;
+        this._els.diffMenu.hidden = !isOpen;
+        this._els.btnDiff.setAttribute('aria-expanded', String(Boolean(isOpen)));
+      };
+
       if (this._els.btnDiff && this._els.diffMenu) {
         this._els.btnDiff.addEventListener('click', (e) => {
           e.stopPropagation();
           if (this._els.samplesMenu) this._els.samplesMenu.hidden = true;
-          this._els.diffMenu.hidden = !this._els.diffMenu.hidden;
+          setDiffMenuOpen(this._els.diffMenu.hidden);
         });
 
         this._els.diffMenu.addEventListener('click', (e) => {
           const item = e.target.closest('[data-diff-action]');
           if (!item) return;
           const action = item.getAttribute('data-diff-action');
-          this._els.diffMenu.hidden = true;
+          setDiffMenuOpen(false);
           if (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.open === 'function') {
             Cobolt.UI.DiffModal.open(action === 'two-files' ? 'two-files' : 'current');
           }
@@ -584,7 +590,7 @@
 
         document.addEventListener('click', (e) => {
           if (!this._els.diffMenu.hidden && !e.target.closest('.dropdown-wrap')) {
-            this._els.diffMenu.hidden = true;
+            setDiffMenuOpen(false);
           }
         });
       }
@@ -608,7 +614,7 @@
       if (this._els.btnSamples && this._els.samplesMenu) {
         this._els.btnSamples.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (this._els.diffMenu) this._els.diffMenu.hidden = true;
+          setDiffMenuOpen(false);
           this._els.samplesMenu.hidden = !this._els.samplesMenu.hidden;
         });
 
@@ -1736,6 +1742,7 @@
           }
           if (this._els.diffMenu && !this._els.diffMenu.hidden) {
             this._els.diffMenu.hidden = true;
+            if (this._els.btnDiff) this._els.btnDiff.setAttribute('aria-expanded', 'false');
             return;
           }
           if (this._els.samplesMenu && !this._els.samplesMenu.hidden) {
