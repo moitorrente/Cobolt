@@ -107,7 +107,35 @@
     { id: 'relaxed', label: 'Amplio', ratio: 1.7 }
   ];
 
-  const TOGGLE_ITEMS = [
+  const EDITOR_TOGGLES = [
+    {
+      key: 'showActiveLine',
+      title: 'Resaltar línea actual',
+      hint: 'Marca la línea donde está el cursor'
+    },
+    {
+      key: 'showOccurrences',
+      title: 'Resaltar ocurrencias en vivo (R / W)',
+      hint: 'Marca lecturas, escrituras y definición bajo el cursor'
+    },
+    {
+      key: 'highlightWord',
+      title: 'Resaltar palabra bajo el cursor',
+      hint: 'Marca todas las apariciones de verbos, literales o palabras sueltas'
+    },
+    {
+      key: 'showWhitespace',
+      title: 'Mostrar espacios (puntos tenues)',
+      hint: 'Ayuda a detectar espacios sobrantes antes de la columna 72'
+    },
+    {
+      key: 'showTrailing',
+      title: 'Resaltar espacios al final de línea',
+      hint: 'Marca los espacios finales sobrantes de cada línea'
+    }
+  ];
+
+  const COLUMN_TOGGLES = [
     {
       key: 'showRuler',
       title: 'Regla superior de columnas (1-80)',
@@ -124,29 +152,17 @@
       hint: 'Fondo tenue en columnas 1-6, 7 y 73-80'
     },
     {
-      key: 'showActiveLine',
-      title: 'Resaltar línea actual',
-      hint: 'Marca la línea donde está el cursor'
-    },
-    {
-      key: 'showOccurrences',
-      title: 'Resaltar ocurrencias en vivo (R / W)',
-      hint: 'Marca lecturas, escrituras y definición bajo el cursor'
-    },
+      key: 'dimMargins',
+      title: 'Atenuar márgenes (1-6 y 73-80)',
+      hint: 'Reduce opacidad de secuencia e identificación'
+    }
+  ];
+
+  const UI_TOGGLES = [
     {
       key: 'showLineDiags',
       title: 'Fondo en líneas con avisos',
       hint: 'Tintado suave según severidad del problema'
-    },
-    {
-      key: 'dimMargins',
-      title: 'Atenuar márgenes (1-6 y 73-80)',
-      hint: 'Reduce opacidad de secuencia e identificación'
-    },
-    {
-      key: 'dimComments',
-      title: 'Atenuar comentarios',
-      hint: 'Líneas con * o / en columna 7 menos llamativas'
     },
     {
       key: 'showGutterDots',
@@ -154,19 +170,9 @@
       hint: 'Indicadores de error/aviso junto al número de línea'
     },
     {
-      key: 'highlightWord',
-      title: 'Resaltar palabra bajo el cursor',
-      hint: 'Marca todas las apariciones de verbos, literales o palabras sueltas'
-    },
-    {
-      key: 'showWhitespace',
-      title: 'Mostrar espacios (puntos tenues)',
-      hint: 'Ayuda a detectar espacios sobrantes antes de la columna 72'
-    },
-    {
-      key: 'showTrailing',
-      title: 'Resaltar espacios al final de línea',
-      hint: 'Marca los espacios finales sobrantes de cada línea'
+      key: 'dimComments',
+      title: 'Atenuar comentarios',
+      hint: 'Líneas con * o / en columna 7 menos llamativas'
     },
     {
       key: 'showStatusBar',
@@ -617,18 +623,22 @@
         );
       }).join('');
 
-      const togglesHtml = TOGGLE_ITEMS.map((item) => {
-        const checked = Boolean(s[item.key]);
-        return (
-          '<button type="button" class="display-toggle-row" role="switch" title="' + esc(item.hint) + '" ' +
-            'aria-checked="' + String(checked) + '" data-ds-toggle="' + esc(item.key) + '">' +
-            '<span class="display-toggle-text">' +
-              '<span class="display-toggle-title">' + esc(item.title) + '</span>' +
-            '</span>' +
-            '<span class="toggle-switch" aria-hidden="true"></span>' +
-          '</button>'
-        );
-      }).join('');
+      const buildToggleList = (items) => {
+        return '<div class="display-toggle-list">' +
+          items.map((item) => {
+            const checked = Boolean(s[item.key]);
+            return (
+              '<button type="button" class="display-toggle-row" role="switch" title="' + esc(item.hint) + '" ' +
+                'aria-checked="' + String(checked) + '" data-ds-toggle="' + esc(item.key) + '">' +
+                '<span class="display-toggle-text">' +
+                  '<span class="display-toggle-title">' + esc(item.title) + '</span>' +
+                '</span>' +
+                '<span class="toggle-switch" aria-hidden="true"></span>' +
+              '</button>'
+            );
+          }).join('') +
+        '</div>';
+      };
 
       this._panelEl.innerHTML =
         '<div class="display-panel-header">' +
@@ -640,53 +650,61 @@
         '</div>' +
         '<div class="display-tabs" role="tablist">' +
           '<button type="button" class="display-tab" role="tab" data-ds-tab="look">Apariencia</button>' +
-          '<button type="button" class="display-tab" role="tab" data-ds-tab="text">Texto</button>' +
-          '<button type="button" class="display-tab" role="tab" data-ds-tab="aids">Ayudas</button>' +
+          '<button type="button" class="display-tab" role="tab" data-ds-tab="editor">Editor</button>' +
+          '<button type="button" class="display-tab" role="tab" data-ds-tab="guides">Guías y UI</button>' +
         '</div>' +
         '<div class="display-panel-body">' +
           '<div class="display-pane" data-ds-pane="look">' +
-          '<section class="display-section">' +
-            '<div class="display-section-title">Tema de interfaz</div>' +
-            '<div class="display-segmented" role="group" aria-label="Tema de interfaz">' +
-              '<button type="button" class="display-seg-btn' + (s.theme === 'dark' ? ' active' : '') + '" ' +
-                'data-ds-theme="dark" aria-pressed="' + String(s.theme === 'dark') + '">Oscuro</button>' +
-              '<button type="button" class="display-seg-btn' + (s.theme === 'light' ? ' active' : '') + '" ' +
-                'data-ds-theme="light" aria-pressed="' + String(s.theme === 'light') + '">Claro</button>' +
-            '</div>' +
-          '</section>' +
-          '<section class="display-section">' +
-            '<div class="display-section-title">Resaltado de sintaxis COBOL</div>' +
-            '<div class="syntax-grid">' + syntaxHtml + '</div>' +
-          '</section>' +
-          '</div>' +
-          '<div class="display-pane" data-ds-pane="text" hidden>' +
-          '<section class="display-section">' +
-            '<div class="display-section-title">Tipografía del editor</div>' +
-            '<div class="display-row">' +
-              '<label class="display-row-label" for="ds-font-select">Fuente</label>' +
-              '<select id="ds-font-select" class="display-select" data-ds-font>' + fontOptionsHtml + '</select>' +
-            '</div>' +
-            '<div class="display-row">' +
-              '<span class="display-row-label">Tamaño <span class="muted-text" data-ds-lineheight-val>(' + esc(lineHeightPx) + ' px línea)</span></span>' +
-              '<div class="display-stepper">' +
-                '<button type="button" class="mini-btn" data-ds-fontsize-step="-1" ' +
-                  (s.fontSize <= 12 ? 'disabled' : '') + ' title="Reducir fuente">−</button>' +
-                '<span class="display-stepper-val" data-ds-fontsize-val>' + esc(s.fontSize) + ' px</span>' +
-                '<button type="button" class="mini-btn" data-ds-fontsize-step="1" ' +
-                  (s.fontSize >= 18 ? 'disabled' : '') + ' title="Aumentar fuente">+</button>' +
+            '<section class="display-section">' +
+              '<div class="display-section-title">Tema de interfaz</div>' +
+              '<div class="display-segmented" role="group" aria-label="Tema de interfaz">' +
+                '<button type="button" class="display-seg-btn' + (s.theme === 'dark' ? ' active' : '') + '" ' +
+                  'data-ds-theme="dark" aria-pressed="' + String(s.theme === 'dark') + '">Oscuro</button>' +
+                '<button type="button" class="display-seg-btn' + (s.theme === 'light' ? ' active' : '') + '" ' +
+                  'data-ds-theme="light" aria-pressed="' + String(s.theme === 'light') + '">Claro</button>' +
               '</div>' +
-            '</div>' +
-            '<div class="display-row">' +
-              '<span class="display-row-label">Interlineado</span>' +
-              '<div class="display-segmented" style="min-width:196px">' + densityHtml + '</div>' +
-            '</div>' +
-          '</section>' +
+            '</section>' +
+            '<section class="display-section">' +
+              '<div class="display-section-title">Resaltado de sintaxis COBOL</div>' +
+              '<div class="syntax-grid">' + syntaxHtml + '</div>' +
+            '</section>' +
           '</div>' +
-          '<div class="display-pane" data-ds-pane="aids" hidden>' +
-          '<section class="display-section">' +
-            '<div class="display-section-title">Guías y ayudas visuales</div>' +
-            '<div class="display-toggle-list">' + togglesHtml + '</div>' +
-          '</section>' +
+          '<div class="display-pane" data-ds-pane="editor" hidden>' +
+            '<section class="display-section">' +
+              '<div class="display-section-title">Tipografía</div>' +
+              '<div class="display-row">' +
+                '<label class="display-row-label" for="ds-font-select">Fuente</label>' +
+                '<select id="ds-font-select" class="display-select" data-ds-font>' + fontOptionsHtml + '</select>' +
+              '</div>' +
+              '<div class="display-row">' +
+                '<span class="display-row-label">Tamaño <span class="muted-text" data-ds-lineheight-val>(' + esc(lineHeightPx) + ' px línea)</span></span>' +
+                '<div class="display-stepper">' +
+                  '<button type="button" class="mini-btn" data-ds-fontsize-step="-1" ' +
+                    (s.fontSize <= 12 ? 'disabled' : '') + ' title="Reducir fuente">−</button>' +
+                  '<span class="display-stepper-val" data-ds-fontsize-val>' + esc(s.fontSize) + ' px</span>' +
+                  '<button type="button" class="mini-btn" data-ds-fontsize-step="1" ' +
+                    (s.fontSize >= 18 ? 'disabled' : '') + ' title="Aumentar fuente">+</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="display-row">' +
+                '<span class="display-row-label">Interlineado</span>' +
+                '<div class="display-segmented" style="min-width:196px">' + densityHtml + '</div>' +
+              '</div>' +
+            '</section>' +
+            '<section class="display-section">' +
+              '<div class="display-section-title">Resaltado y espacios</div>' +
+              buildToggleList(EDITOR_TOGGLES) +
+            '</section>' +
+          '</div>' +
+          '<div class="display-pane" data-ds-pane="guides" hidden>' +
+            '<section class="display-section">' +
+              '<div class="display-section-title">Columnas 1–80</div>' +
+              buildToggleList(COLUMN_TOGGLES) +
+            '</section>' +
+            '<section class="display-section">' +
+              '<div class="display-section-title">Avisos e interfaz</div>' +
+              buildToggleList(UI_TOGGLES) +
+            '</section>' +
           '</div>' +
         '</div>' +
         '<div class="display-panel-footer">' +

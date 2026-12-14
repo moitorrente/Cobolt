@@ -1612,6 +1612,7 @@
     function refreshMetrics() {
       measureMetrics();
       renderViewport(true);
+      updateOccurrences(true);
       updateActiveLinePosition();
       if (rulerCursorCol) {
         const pos = computeLineAndCol(textarea.selectionStart);
