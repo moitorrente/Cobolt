@@ -1445,6 +1445,9 @@
       if (Cobolt.UI.FormatPanel && typeof Cobolt.UI.FormatPanel.isOpen === 'function' && Cobolt.UI.FormatPanel.isOpen()) {
         Cobolt.UI.FormatPanel.close();
       }
+      if (Cobolt.UI.MemoryPanel && typeof Cobolt.UI.MemoryPanel.isOpen === 'function' && Cobolt.UI.MemoryPanel.isOpen()) {
+        Cobolt.UI.MemoryPanel.close();
+      }
 
       const ed = this._callbacks.getEditor ? this._callbacks.getEditor() : null;
       const sym = payload.symbol || null;
@@ -1663,6 +1666,9 @@
       });
       addItem('Comparar dos archivos…', '', false, () => {
         if (this._callbacks.onOpenDiff) this._callbacks.onOpenDiff('two-files');
+      });
+      addItem('Consumo y gestión de memoria…', '', false, () => {
+        if (this._callbacks.onOpenMemory) this._callbacks.onOpenMemory();
       });
       addItem('Ir a línea…', 'Ctrl+G', false, () => {
         if (this._callbacks.onOpenGoTo) this._callbacks.onOpenGoTo();

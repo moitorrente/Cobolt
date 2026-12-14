@@ -645,6 +645,41 @@
   color: var(--text-primary);
 }
 
+.status-mem-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.status-mem-btn:hover,
+.status-mem-btn[aria-pressed="true"] {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.status-mem-btn.is-warn {
+  color: var(--color-warning);
+}
+
+.status-mem-btn.is-crit {
+  color: var(--color-error);
+  background: var(--color-error-bg);
+  border-color: var(--color-error-border);
+}
+
 .status-bookmark-btn {
   display: inline-flex;
   align-items: center;
@@ -1040,6 +1075,14 @@ body.is-resizing {
 /* Format Utilities Panel (#format-panel) */
 .format-panel {
   width: min(352px, calc(100vw - 24px));
+}
+
+/* Memory Panel (#memory-panel) */
+.display-panel.memory-panel {
+  top: auto;
+  bottom: calc(var(--statusbar-height) + 10px);
+  right: 16px;
+  width: min(364px, calc(100vw - 24px));
 }
 
 .format-inline-fields {

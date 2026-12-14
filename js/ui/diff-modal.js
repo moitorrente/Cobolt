@@ -473,6 +473,49 @@
       return Boolean(this._open);
     },
 
+    getMemoryStats() {
+      const s = this._state;
+      let bytes = 0;
+      let fileCount = 0;
+      if (s.externalFile && typeof s.externalFile.text === 'string') {
+        bytes += s.externalFile.text.length * 2;
+        fileCount++;
+      }
+      if (s.fileA && typeof s.fileA.text === 'string') {
+        bytes += s.fileA.text.length * 2;
+        fileCount++;
+      }
+      if (s.fileB && typeof s.fileB.text === 'string') {
+        bytes += s.fileB.text.length * 2;
+        fileCount++;
+      }
+      const rowCount = (s.diffData && Array.isArray(s.diffData.rows)) ? s.diffData.rows.length : 0;
+      bytes += rowCount * 240;
+      return {
+        bytes: bytes,
+        fileCount: fileCount,
+        rowCount: rowCount
+      };
+    },
+
+    clearMemoryCache() {
+      const before = this.getMemoryStats().bytes;
+      const s = this._state;
+      s.externalFile = null;
+      s.fileA = null;
+      s.fileB = null;
+      s.diffData = null;
+      s.expandedGaps = new Set();
+      s.activeHunkIdx = 0;
+      if (s.currentBase === 'file') {
+        s.currentBase = 'baseline';
+      }
+      if (this._open) {
+        this._recomputeAndRender();
+      }
+      return before;
+    },
+
     open(mode) {
       if (!this._modalEl) return;
       if (mode === 'two-files') {

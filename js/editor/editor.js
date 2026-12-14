@@ -173,7 +173,7 @@
     let suppressInputEvent = false;
     const undoStack = [];
     const redoStack = [];
-    const UNDO_MAX = 40;
+    let undoMax = 40;
     const OVERSCAN = 35;
     const FAST_EDIT_CHAR_LIMIT = 1024;
     const FAST_FILE_CHAR_LIMIT = 40000;
@@ -1045,10 +1045,101 @@
 
     function pushUndoSnapshot(snap) {
       undoStack.push(snap);
-      if (undoStack.length > UNDO_MAX) {
-        undoStack.shift();
+      if (undoStack.length > undoMax) {
+        undoStack.splice(0, undoStack.length - undoMax);
       }
       redoStack.length = 0;
+    }
+
+    function setUndoLimit(limit) {
+      const next = Math.max(5, Math.min(100, parseInt(limit, 10) || 40));
+      undoMax = next;
+      if (undoStack.length > undoMax) {
+        undoStack.splice(0, undoStack.length - undoMax);
+      }
+      if (redoStack.length > undoMax) {
+        redoStack.splice(0, redoStack.length - undoMax);
+      }
+      return undoMax;
+    }
+
+    function getMemoryStats() {
+      syncDocumentCache(false);
+      const docBytes = (cachedValue ? cachedValue.length * 2 : 0) +
+        (cachedLineStarts ? cachedLineStarts.byteLength : 0) +
+        (cachedExecSqlIn ? cachedExecSqlIn.byteLength : 0);
+      let undoBytes = 0;
+      for (let i = 0; i < undoStack.length; i++) {
+        const s = undoStack[i];
+        undoBytes += ((s.beforeValue ? s.beforeValue.length : 0) + (s.afterValue ? s.afterValue.length : 0)) * 2;
+      }
+      for (let i = 0; i < redoStack.length; i++) {
+        const s = redoStack[i];
+        undoBytes += ((s.beforeValue ? s.beforeValue.length : 0) + (s.afterValue ? s.afterValue.length : 0)) * 2;
+      }
+      const blockEntries = (blockMatchIndex && Array.isArray(blockMatchIndex.entries))
+        ? blockMatchIndex.entries.length
+        : 0;
+      const volatileBytes = blockEntries * 180 + lastOccurrences.length * 64 + matches.length * 48;
+      return {
+        docBytes: docBytes,
+        lineCount: cachedLines.length,
+        undoBytes: undoBytes,
+        undoStates: undoStack.length + redoStack.length,
+        undoMax: undoMax,
+        volatileBytes: volatileBytes,
+        blockEntries: blockEntries,
+        occurrenceCount: lastOccurrences.length,
+        matchCount: matches.length
+      };
+    }
+
+    function clearUndoHistory() {
+      const before = getMemoryStats().undoBytes;
+      undoStack.length = 0;
+      redoStack.length = 0;
+      return before;
+    }
+
+    function clearVolatileCaches() {
+      const before = getMemoryStats().volatileBytes;
+      clearTimeout(decorTimer);
+      decorTimer = null;
+      blockMatchIndex = null;
+      blockMatchIndexVal = null;
+      currentBlockMatch = null;
+      matches = [];
+      currentMatchIndex = -1;
+      lastOccKey = '';
+      lastOccValueLen = -1;
+      lastOccByLine = new Map();
+      lastOccurrences = [];
+      lastColClipText = null;
+      if (blockMatchEl) blockMatchEl.innerHTML = '';
+      if (occurrencesEl) occurrencesEl.innerHTML = '';
+      applyGutterOccClasses();
+      return before;
+    }
+
+    function destroy() {
+      clearTimeout(decorTimer);
+      clearTimeout(hoverTimer);
+      clearTimeout(flashTimer);
+      window.removeEventListener('resize', refreshMetrics);
+      undoStack.length = 0;
+      redoStack.length = 0;
+      cachedValue = '';
+      cachedLines = [''];
+      cachedLineStarts = new Int32Array([0]);
+      cachedExecSqlIn = new Uint8Array([0]);
+      blockMatchIndex = null;
+      blockMatchIndexVal = null;
+      lastOccByLine = new Map();
+      lastOccurrences = [];
+      matches = [];
+      diagByLine = new Map();
+      bookmarks.clear();
+      mountEl.innerHTML = '';
     }
 
     function performUndo() {
@@ -2720,6 +2811,11 @@
       applyFullEdit: applyFullEdit,
       replaceOffsetRange: replaceOffsetRange,
       refreshMetrics: refreshMetrics,
+      setUndoLimit: setUndoLimit,
+      getMemoryStats: getMemoryStats,
+      clearUndoHistory: clearUndoHistory,
+      clearVolatileCaches: clearVolatileCaches,
+      destroy: destroy,
       focus: focus,
       getElement: function () { return viewportEl; },
       getLineCount: function () { return lastRenderedLineCount; }

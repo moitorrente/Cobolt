@@ -66,6 +66,7 @@
     _splitOpen: false,
     _splitOrientation: 'horizontal',
     _activePane: 'primary',
+    _undoLimit: 40,
     _analysis: null,
     _filename: 'FACTORA1.pco',
     _fileHandle: null,
@@ -142,6 +143,7 @@
         countBookmarks: document.getElementById('count-bookmarks'),
         statusDiagBtn: document.getElementById('status-diag-btn'),
         statusSyntaxBtn: document.getElementById('status-syntax-btn'),
+        statusMemBtn: document.getElementById('status-mem-btn'),
         countErrors: document.getElementById('count-errors'),
         countWarnings: document.getElementById('count-warnings'),
         countInfos: document.getElementById('count-infos'),
@@ -216,6 +218,9 @@
         },
         onChange: (_settings, isOpen) => {
           updateUiIndicators(isOpen);
+          if (isOpen && Cobolt.UI.MemoryPanel && Cobolt.UI.MemoryPanel.isOpen()) {
+            Cobolt.UI.MemoryPanel.close();
+          }
         }
       });
 
@@ -346,8 +351,22 @@
             if (Cobolt.UI.DisplaySettings && Cobolt.UI.DisplaySettings.isOpen()) {
               Cobolt.UI.DisplaySettings.close();
             }
+            if (Cobolt.UI.MemoryPanel && Cobolt.UI.MemoryPanel.isOpen()) {
+              Cobolt.UI.MemoryPanel.close();
+            }
             if (Cobolt.UI.FormatPanel) {
               Cobolt.UI.FormatPanel.open();
+            }
+          },
+          onOpenMemory: () => {
+            if (Cobolt.UI.DisplaySettings && Cobolt.UI.DisplaySettings.isOpen()) {
+              Cobolt.UI.DisplaySettings.close();
+            }
+            if (Cobolt.UI.FormatPanel && Cobolt.UI.FormatPanel.isOpen()) {
+              Cobolt.UI.FormatPanel.close();
+            }
+            if (Cobolt.UI.MemoryPanel) {
+              Cobolt.UI.MemoryPanel.open();
             }
           },
           onOpenGoTo: () => {
@@ -390,6 +409,49 @@
             }
             if (isOpen && Cobolt.UI.DisplaySettings && Cobolt.UI.DisplaySettings.isOpen()) {
               Cobolt.UI.DisplaySettings.close();
+            }
+            if (isOpen && Cobolt.UI.MemoryPanel && Cobolt.UI.MemoryPanel.isOpen()) {
+              Cobolt.UI.MemoryPanel.close();
+            }
+          }
+        });
+      }
+
+      if (Cobolt.UI.MemoryPanel && typeof Cobolt.UI.MemoryPanel.init === 'function') {
+        Cobolt.UI.MemoryPanel.init({
+          getPrimaryEditor: () => this._editor,
+          getSecondaryEditor: () => this._secondaryEditor,
+          isSplitOpen: () => this._splitOpen,
+          releaseSecondaryEditor: (fromFreeAll) => {
+            if (this._splitOpen && !fromFreeAll) {
+              this.closeSplitView();
+            }
+            if (this._secondaryEditor && typeof this._secondaryEditor.destroy === 'function') {
+              this._secondaryEditor.destroy();
+            }
+            this._secondaryEditor = null;
+          },
+          getAnalysis: () => this._analysis,
+          clearSavedSession: () => {
+            try {
+              window.localStorage.removeItem(STORAGE_KEYS.SESSION);
+            } catch (_) {}
+          },
+          onUndoLimitChange: (limit) => {
+            this._undoLimit = limit;
+            if (this._editor && typeof this._editor.setUndoLimit === 'function') {
+              this._editor.setUndoLimit(limit);
+            }
+            if (this._secondaryEditor && typeof this._secondaryEditor.setUndoLimit === 'function') {
+              this._secondaryEditor.setUndoLimit(limit);
+            }
+          },
+          onOpenChange: (isOpen) => {
+            if (isOpen && Cobolt.UI.DisplaySettings && Cobolt.UI.DisplaySettings.isOpen()) {
+              Cobolt.UI.DisplaySettings.close();
+            }
+            if (isOpen && Cobolt.UI.FormatPanel && Cobolt.UI.FormatPanel.isOpen()) {
+              Cobolt.UI.FormatPanel.close();
             }
           }
         });
@@ -621,6 +683,14 @@
         });
       }
 
+      if (this._els.statusMemBtn) {
+        this._els.statusMemBtn.addEventListener('click', () => {
+          if (Cobolt.UI.MemoryPanel) {
+            Cobolt.UI.MemoryPanel.toggle();
+          }
+        });
+      }
+
       if (this._els.hiddenFileInput) {
         this._els.hiddenFileInput.addEventListener('change', (e) => {
           const file = e.target.files && e.target.files[0];
@@ -794,6 +864,9 @@
           paneId: 'secondary',
           initialValue: currentCode
         });
+        if (typeof this._secondaryEditor.setUndoLimit === 'function') {
+          this._secondaryEditor.setUndoLimit(this._undoLimit || 40);
+        }
         if (this._analysis) {
           if (typeof this._secondaryEditor.setAnalysis === 'function') {
             this._secondaryEditor.setAnalysis(this._analysis);
@@ -1675,6 +1748,10 @@
           }
           if (Cobolt.UI.FormatPanel && Cobolt.UI.FormatPanel.isOpen()) {
             Cobolt.UI.FormatPanel.close();
+            return;
+          }
+          if (Cobolt.UI.MemoryPanel && Cobolt.UI.MemoryPanel.isOpen()) {
+            Cobolt.UI.MemoryPanel.close();
             return;
           }
           if (Cobolt.Autocomplete && Cobolt.Autocomplete.isOpen()) {

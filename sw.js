@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cobolt-v1.0.29';
+const CACHE_NAME = 'cobolt-v1.0.31';
 const ASSETS = [
   './',
   './index.html',
@@ -31,6 +31,7 @@ const ASSETS = [
   './js/ui/format-panel.js',
   './js/ui/diff-modal.js',
   './js/ui/results-drawer.js',
+  './js/ui/memory-panel.js',
   './js/app.js'
 ];
 

@@ -176,6 +176,8 @@
             <span class="status-dot">·</span>
             <button id="status-syntax-btn" class="status-syntax-btn" title="Configuración de visualización (Ctrl+,)">Sintaxis: Estándar</button>
             <span class="status-dot">·</span>
+            <button id="status-mem-btn" class="status-mem-btn" title="Consumo y gestión de memoria" aria-pressed="false">RAM …</button>
+            <span class="status-dot">·</span>
             <span class="status-dialect">IBM COBOL · Oracle Pro*COBOL · Cols 1-80</span>
           </div>
         </footer>
@@ -241,6 +243,7 @@
   <div id="find-overlay" class="floating-bar" hidden></div>
   <div id="display-panel" class="display-panel" role="dialog" aria-label="Configuración de visualización" hidden></div>
   <div id="format-panel" class="display-panel format-panel" role="dialog" aria-label="Utilidades de columnas y formato COBOL" hidden></div>
+  <div id="memory-panel" class="display-panel memory-panel" role="dialog" aria-label="Consumo y gestión de memoria" hidden></div>
   <div id="autocomplete-popup" class="autocomplete-popup" role="listbox" aria-label="Autocompletado COBOL" hidden></div>
   <div id="goto-modal" class="modal-backdrop" hidden></div>
   <div id="command-modal" class="modal-backdrop" hidden></div>
@@ -284,6 +287,7 @@
   <script src="./js/ui/format-panel.js"></script>
   <script src="./js/ui/diff-modal.js"></script>
   <script src="./js/ui/results-drawer.js"></script>
+  <script src="./js/ui/memory-panel.js"></script>
 
   <!-- Controlador principal -->
   <script src="./js/app.js"></script>

@@ -63,6 +63,30 @@
       return Boolean(this._open);
     },
 
+    getMemoryStats() {
+      const lines = (this._matchData && Array.isArray(this._matchData.lines)) ? this._matchData.lines : [];
+      let bytes = 0;
+      for (let i = 0; i < lines.length; i++) {
+        bytes += (lines[i] && lines[i].text ? lines[i].text.length * 2 : 0) + 64;
+      }
+      return {
+        bytes: bytes,
+        lineCount: lines.length
+      };
+    },
+
+    clearMatchesCache() {
+      const before = this.getMemoryStats().bytes;
+      this._matchData.lines = [];
+      this._matchData.totalMatches = 0;
+      this._matchData.query = '';
+      this._matchData.error = null;
+      if (this._open && this._tab === 'matches') {
+        this.render();
+      }
+      return before;
+    },
+
     openTab(tab) {
       this._tab = tab === 'bookmarks' ? 'bookmarks' : 'matches';
       this._renderLimit = DEFAULT_DRAWER_LIMIT;
