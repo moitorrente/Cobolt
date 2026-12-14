@@ -34,26 +34,7 @@
     return out;
   }
 
-  function copyText(text) {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      return navigator.clipboard.writeText(text);
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        resolve();
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
+  const copyText = Cobolt.Utils.copyText;
 
   Cobolt.UI.ResultsDrawer = {
     _el: null,

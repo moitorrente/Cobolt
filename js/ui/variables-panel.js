@@ -59,11 +59,7 @@
     return code.trim();
   }
 
-  function isIdentChar(ch) {
-    if (!ch) return false;
-    const c = ch.charCodeAt(0);
-    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || ch === '-' || ch === '_';
-  }
+  const isIdentChar = Cobolt.Utils.isIdentChar;
 
   function highlightVarInCode(codeText, varName) {
     const raw = String(codeText || '');

@@ -59,17 +59,7 @@
     return 'Desbordamiento (>80)';
   }
 
-  function isIdentChar(ch) {
-    if (!ch) return false;
-    const c = ch.charCodeAt(0);
-    return (
-      (c >= 65 && c <= 90) ||
-      (c >= 97 && c <= 122) ||
-      (c >= 48 && c <= 57) ||
-      ch === '-' ||
-      ch === '_'
-    );
-  }
+  const isIdentChar = Cobolt.Utils.isIdentChar;
 
   function buildRulerHtml() {
     let html =
@@ -233,11 +223,48 @@
       if (!isNaN(pl)) metrics.padLeft = pl;
     }
 
-    function syncDocumentCache(force) {
+    function trySingleLineCacheUpdate(prevVal, nextVal, lineIdx) {
+      if (lineIdx < 0 || lineIdx >= cachedLines.length) return false;
+      const oldLine = cachedLines[lineIdx];
+      const lineStart = cachedLineStarts[lineIdx];
+      const oldLineEnd = lineStart + oldLine.length;
+      const delta = nextVal.length - prevVal.length;
+      const newLineEnd = oldLineEnd + delta;
+      if (newLineEnd < lineStart || newLineEnd > nextVal.length) return false;
+      if (newLineEnd < nextVal.length && nextVal.charCodeAt(newLineEnd) !== 10) return false;
+
+      const tailLen = prevVal.length - oldLineEnd;
+      if (nextVal.length - newLineEnd !== tailLen) return false;
+      if (lineStart > 0 && nextVal.slice(0, lineStart) !== prevVal.slice(0, lineStart)) return false;
+      if (tailLen > 0 && nextVal.slice(newLineEnd) !== prevVal.slice(oldLineEnd)) return false;
+
+      const newLine = nextVal.slice(lineStart, newLineEnd);
+      if (newLine.indexOf('\n') !== -1) return false;
+
+      cachedValue = nextVal;
+      cachedLines[lineIdx] = newLine;
+      if (delta !== 0) {
+        for (let k = lineIdx + 1; k < cachedLineStarts.length; k++) {
+          cachedLineStarts[k] += delta;
+        }
+      }
+      if (/EXEC/i.test(oldLine) || /EXEC/i.test(newLine)) {
+        if (Cobolt && Cobolt.Highlighter && typeof Cobolt.Highlighter.computeExecSqlStates === 'function') {
+          cachedExecSqlIn = Cobolt.Highlighter.computeExecSqlStates(cachedLines);
+        }
+      }
+      return true;
+    }
+
+    function syncDocumentCache(force, hintLineIdx) {
       const val = textarea.value;
       if (!force && val === cachedValue) return;
+      const prevVal = cachedValue;
       const prevLines = cachedLines;
-      const hadCached = cachedValue !== null;
+      const hadCached = prevVal !== null;
+      if (!force && hadCached && typeof hintLineIdx === 'number' && trySingleLineCacheUpdate(prevVal, val, hintLineIdx)) {
+        return;
+      }
       cachedValue = val;
       cachedLines = val.split('\n');
       const len = cachedLines.length;
@@ -336,9 +363,25 @@
 
     function emitBookmarksChange() {
       emit('editor:bookmarks-change', {
+        paneId: paneId,
         lines: getBookmarks(),
         items: getBookmarkedLinesData()
       });
+    }
+
+    function syncExternalBookmarks(linesArr) {
+      bookmarks.clear();
+      if (Array.isArray(linesArr)) {
+        const total = cachedLines.length || 1;
+        for (let i = 0; i < linesArr.length; i++) {
+          const ln = parseInt(linesArr[i], 10);
+          if (ln >= 1 && ln <= total) {
+            bookmarks.add(ln);
+          }
+        }
+      }
+      gutterDirtyVersion++;
+      renderGutterWindow(renderedStartIdx, renderedEndIdx, true);
     }
 
     function toggleBookmark(lineNumber) {
@@ -717,7 +760,7 @@
           lastOccurrences = [];
           occurrencesEl.innerHTML = '';
           applyGutterOccClasses();
-          emit('editor:occurrences', { symbol: null, occurrences: [], counts: { d: 0, r: 0, w: 0, rw: 0, total: 0 } });
+          emit('editor:occurrences', { paneId: paneId, symbol: null, occurrences: [], counts: { d: 0, r: 0, w: 0, rw: 0, total: 0 } });
         }
         return;
       }
@@ -736,7 +779,7 @@
           lastOccurrences = [];
           occurrencesEl.innerHTML = '';
           applyGutterOccClasses();
-          emit('editor:occurrences', { symbol: null, occurrences: [], counts: { d: 0, r: 0, w: 0, rw: 0, total: 0 } });
+          emit('editor:occurrences', { paneId: paneId, symbol: null, occurrences: [], counts: { d: 0, r: 0, w: 0, rw: 0, total: 0 } });
         }
         return;
       }
@@ -773,6 +816,7 @@
       renderOccurrencesWindow();
       applyGutterOccClasses();
       emit('editor:occurrences', {
+        paneId: paneId,
         symbol: sym,
         occurrences: occs,
         counts: counts
@@ -974,8 +1018,6 @@
       } else {
         if (blockMatchIndexVal === cachedValue) {
           updateBlockMatch();
-        } else {
-          scheduleDecorations(80, false);
         }
         clearTimeout(decorTimer);
         decorTimer = setTimeout(function () {
@@ -991,7 +1033,7 @@
       const prevLineIdx = Math.max(0, activeLineNum - 1);
       const prevNextExecSql = (prevLineIdx + 1 < cachedExecSqlIn.length) ? cachedExecSqlIn[prevLineIdx + 1] : null;
 
-      syncDocumentCache(false);
+      syncDocumentCache(false, prevLineIdx);
       blockMatchIndexVal = null;
 
       if (!tryPatchSingleLine(prevLineCount, prevLineIdx, prevNextExecSql)) {
@@ -2228,31 +2270,11 @@
         return matches;
       }
 
-      const val = textarea.value;
+      syncDocumentCache(false);
+      const val = cachedValue;
       const bounds = (lastFindOpts.inSelection && lastFindOpts.selectionBounds)
         ? lastFindOpts.selectionBounds
         : null;
-
-      // Precompute line start offsets for O(log N) line/col lookup
-      const lineStarts = [0];
-      for (let i = 0; i < val.length; i++) {
-        if (val.charCodeAt(i) === 10) lineStarts.push(i + 1);
-      }
-
-      function offsetToLineCol(off) {
-        let lo = 0;
-        let hi = lineStarts.length - 1;
-        while (lo <= hi) {
-          const mid = (lo + hi) >> 1;
-          if (lineStarts[mid] <= off) lo = mid + 1;
-          else hi = mid - 1;
-        }
-        const lineIdx = Math.max(0, hi);
-        return {
-          line: lineIdx + 1,
-          col: off - lineStarts[lineIdx] + 1
-        };
-      }
 
       let m;
       const MAX_MATCHES = 5000;
@@ -2264,13 +2286,13 @@
         }
         const mStart = m.index;
         const mEnd = m.index + m[0].length;
-        const lc = offsetToLineCol(mStart);
-        if (isMatchInsideBounds(mStart, mEnd, lc.line, lc.col, bounds)) {
+        const lc = computeLineAndCol(mStart);
+        if (isMatchInsideBounds(mStart, mEnd, lc.line, lc.column, bounds)) {
           matches.push({
             start: mStart,
             end: mEnd,
             line: lc.line,
-            col: lc.col
+            col: lc.column
           });
           if (matches.length >= MAX_MATCHES) break;
         }
@@ -2687,6 +2709,7 @@
       pasteColumnText: pasteColumnText,
       deleteColumnSelection: deleteColumnSelection,
       toggleBookmark: toggleBookmark,
+      syncExternalBookmarks: syncExternalBookmarks,
       getBookmarks: getBookmarks,
       getBookmarkedLinesData: getBookmarkedLinesData,
       clearBookmarks: clearBookmarks,

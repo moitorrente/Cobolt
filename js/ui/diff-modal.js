@@ -431,26 +431,7 @@
     return segments;
   }
 
-  function copyText(text) {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      return navigator.clipboard.writeText(text);
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        resolve();
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
+  const copyText = Cobolt.Utils.copyText;
 
   const DEFAULT_ROW_LIMIT = 600;
 
@@ -528,26 +509,13 @@
 
     _readTextFile(file, callback) {
       if (!file) return;
-      if (typeof file.size === 'number' && file.size > 5 * 1024 * 1024) {
-        if (Cobolt.UI.Toast) Cobolt.UI.Toast.show('Archivo demasiado grande (> 5 MB) para comparar.', 'error');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = typeof reader.result === 'string' ? reader.result : '';
-        if (text.slice(0, 4096).indexOf('\0') !== -1) {
-          if (Cobolt.UI.Toast) Cobolt.UI.Toast.show('No se puede comparar un archivo binario.', 'error');
-          return;
-        }
-        callback({
-          name: file.name || 'ARCHIVO.cbl',
-          text: text.replace(/\r\n?/g, '\n')
+      Cobolt.Utils.readTextFileSafe(file, { normalizeEol: true, fallbackName: 'ARCHIVO.cbl' })
+        .then(callback)
+        .catch((err) => {
+          if (Cobolt.UI.Toast && err && err.message) {
+            Cobolt.UI.Toast.show(err.message, 'error');
+          }
         });
-      };
-      reader.onerror = () => {
-        if (Cobolt.UI.Toast) Cobolt.UI.Toast.show('No se pudo leer el archivo para comparar.', 'error');
-      };
-      reader.readAsText(file, 'utf-8');
     },
 
     _pickFileFor(target) {

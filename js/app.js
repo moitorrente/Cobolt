@@ -382,7 +382,7 @@
 
       if (Cobolt.UI.FormatPanel && typeof Cobolt.UI.FormatPanel.init === 'function') {
         Cobolt.UI.FormatPanel.init({
-          getEditor: () => this._editor,
+          getEditor: () => this._getActiveEditor(),
           getBaseline: () => this._baselineCode,
           onOpenChange: (isOpen) => {
             if (this._els.btnFormat) {
@@ -397,13 +397,14 @@
 
       if (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.init === 'function') {
         Cobolt.UI.DiffModal.init({
-          getEditor: () => this._editor,
+          getEditor: () => this._getActiveEditor(),
           getBaseline: () => this._baselineCode,
           getFilename: () => this._filename,
           onJump: jumpTo,
           onFocusEditor: () => {
-            if (this._editor && typeof this._editor.focus === 'function') {
-              this._editor.focus();
+            const ed = this._getActiveEditor();
+            if (ed && typeof ed.focus === 'function') {
+              ed.focus();
             }
           }
         });
@@ -805,6 +806,10 @@
         this._secondaryEditor.syncExternalValue(currentCode);
       }
 
+      if (this._editor && this._secondaryEditor && typeof this._editor.getBookmarks === 'function' && typeof this._secondaryEditor.syncExternalBookmarks === 'function') {
+        this._secondaryEditor.syncExternalBookmarks(this._editor.getBookmarks());
+      }
+
       this._splitOpen = true;
       wrap.classList.add('is-split');
       wrap.classList.toggle('is-vertical', this._splitOrientation === 'vertical');
@@ -835,6 +840,7 @@
 
     closeSplitView() {
       if (!this._splitOpen) return;
+      this._flushSplitSync();
       this._splitOpen = false;
       this._activePane = 'primary';
       if (this._els.editorPanesWrap) this._els.editorPanesWrap.classList.remove('is-split');
@@ -968,6 +974,18 @@
       let saveTimer = null;
       let splitSyncTimer = null;
 
+      this._flushSplitSync = () => {
+        if (!splitSyncTimer) return;
+        clearTimeout(splitSyncTimer);
+        splitSyncTimer = null;
+        if (!this._splitOpen || !this._editor || !this._secondaryEditor) return;
+        const active = this._getActiveEditor();
+        const other = active === this._secondaryEditor ? this._editor : this._secondaryEditor;
+        if (active && other && typeof other.syncExternalValue === 'function') {
+          other.syncExternalValue(active.getValue());
+        }
+      };
+
       Cobolt.Events.on('editor:focus', (payload) => {
         const pid = (payload && payload.paneId === 'secondary') ? 'secondary' : 'primary';
         this._activePane = pid;
@@ -1036,6 +1054,7 @@
 
       Cobolt.Events.on('editor:cursor', (pos) => {
         if (!pos) return;
+        if (pos.paneId && pos.paneId !== this._activePane) return;
         const line = pos.line || 1;
         const col = pos.column || pos.col || 1;
         if (this._els.statusCursor) {
@@ -1061,6 +1080,7 @@
       });
 
       Cobolt.Events.on('editor:occurrences', (payload) => {
+        if (payload && payload.paneId && payload.paneId !== this._activePane) return;
         const pill = this._els.statusOccPill;
         const dot = this._els.statusOccDot;
         if (!pill || !dot) return;
@@ -1093,7 +1113,7 @@
 
       Cobolt.Events.on('editor:request-autocomplete', () => {
         if (Cobolt.Autocomplete && typeof Cobolt.Autocomplete.open === 'function') {
-          Cobolt.Autocomplete.open(this._editor, this._analysis);
+          Cobolt.Autocomplete.open(this._getActiveEditor(), this._analysis);
         }
       });
 
@@ -1121,10 +1141,18 @@
       });
 
       Cobolt.Events.on('editor:bookmarks-change', (payload) => {
+        const sourcePane = (payload && payload.paneId) || 'primary';
+        const lines = payload && Array.isArray(payload.lines) ? payload.lines : [];
+        if (this._secondaryEditor) {
+          const otherEd = sourcePane === 'secondary' ? this._editor : this._secondaryEditor;
+          if (otherEd && typeof otherEd.syncExternalBookmarks === 'function') {
+            otherEd.syncExternalBookmarks(lines);
+          }
+        }
         const btn = this._els.statusBookmarksBtn;
         const dot = this._els.statusBmDot;
         const cnt = this._els.countBookmarks;
-        const total = payload && Array.isArray(payload.lines) ? payload.lines.length : 0;
+        const total = lines.length;
         if (btn && dot && cnt) {
           cnt.textContent = String(total);
           btn.hidden = total === 0;
@@ -1192,6 +1220,9 @@
         }
       }
 
+      if (Cobolt.UI.Overlays && typeof Cobolt.UI.Overlays.resetFindSelectionBounds === 'function') {
+        Cobolt.UI.Overlays.resetFindSelectionBounds();
+      }
       this._runAnalysis(code || '');
       this._saveSession(code || '');
     },
@@ -1204,6 +1235,7 @@
     },
 
     _saveSession(code) {
+      if (typeof code === 'string' && code.length > 1000000) return;
       safeStorageSet(STORAGE_KEYS.SESSION, JSON.stringify({
         filename: this._filename,
         code: code
@@ -1319,37 +1351,31 @@
 
     _readFileObject(file, handle) {
       if (!file) return;
-      if (typeof file.size === 'number' && file.size > 5 * 1024 * 1024) {
-        Cobolt.UI.Toast.show('Archivo demasiado grande (> 5 MB) para el editor.', 'error');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = typeof reader.result === 'string' ? reader.result : '';
-        if (text.slice(0, 4096).indexOf('\0') !== -1) {
-          Cobolt.UI.Toast.show('No se puede abrir un archivo binario en el editor.', 'error');
-          return;
-        }
-        this._loadDocument(file.name, text, handle || null, false);
-        const isCobolExt = /\.(?:pco|cbl|cob|cpy|sqb|txt)$/i.test(file.name || '');
-        if (isCobolExt) {
-          Cobolt.UI.Toast.show('Archivo abierto: ' + file.name, 'success');
-        } else {
-          Cobolt.UI.Toast.show(
-            'Archivo abierto: ' + file.name + ' (extensión no COBOL; el análisis puede mostrar avisos)',
-            'info'
-          );
-        }
-      };
-      reader.onerror = () => {
-        Cobolt.UI.Toast.show('No se pudo leer el archivo seleccionado.', 'error');
-      };
-      reader.readAsText(file, 'utf-8');
+      Cobolt.Utils.readTextFileSafe(file, { normalizeEol: false, fallbackName: 'SIN-TITULO.cbl' })
+        .then((loaded) => {
+          this._loadDocument(loaded.name, loaded.text, handle || null, false);
+          const isCobolExt = /\.(?:pco|cbl|cob|cpy|sqb|txt)$/i.test(loaded.name || '');
+          if (isCobolExt) {
+            Cobolt.UI.Toast.show('Archivo abierto: ' + loaded.name, 'success');
+          } else {
+            Cobolt.UI.Toast.show(
+              'Archivo abierto: ' + loaded.name + ' (extensión no COBOL; el análisis puede mostrar avisos)',
+              'info'
+            );
+          }
+        })
+        .catch((err) => {
+          Cobolt.UI.Toast.show((err && err.message) || 'No se pudo leer el archivo seleccionado.', 'error');
+        });
     },
 
     async saveCurrentFile() {
-      const code = this._editor && typeof this._editor.getValue === 'function'
-        ? this._editor.getValue()
+      if (typeof this._flushSplitSync === 'function') {
+        this._flushSplitSync();
+      }
+      const ed = this._getActiveEditor() || this._editor;
+      const code = ed && typeof ed.getValue === 'function'
+        ? ed.getValue()
         : '';
 
       // 1. Si tenemos FileSystemFileHandle activo, escribir directamente

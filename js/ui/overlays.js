@@ -60,26 +60,7 @@
     return qi === q.length ? Math.min(40, score) : 0;
   }
 
-  function copyToClipboard(text) {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      return navigator.clipboard.writeText(text);
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        resolve();
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
+  const copyToClipboard = Cobolt.Utils.copyText;
 
   Cobolt.UI.Overlays = {
     _callbacks: {},
@@ -153,6 +134,15 @@
       if (filename) this._filename = filename;
       if (this._cmdState.open) {
         this._renderCommandResults();
+      }
+    },
+
+    resetFindSelectionBounds() {
+      this._findState.selectionBounds = null;
+      this._findState.inSelection = false;
+      if (this._findState.open && this._els.find) {
+        this._renderFindBar();
+        this._runFind(false, false);
       }
     },
 

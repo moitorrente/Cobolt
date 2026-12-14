@@ -93,17 +93,7 @@
     return '<span class="' + cls + '">' + escapeHtml(text) + '</span>';
   }
 
-  function isWordChar(ch) {
-    if (!ch) return false;
-    const code = ch.charCodeAt(0);
-    return (
-      (code >= 65 && code <= 90) ||
-      (code >= 97 && code <= 122) ||
-      (code >= 48 && code <= 57) ||
-      ch === '-' ||
-      ch === '_'
-    );
-  }
+  const isWordChar = Cobolt.Utils.isIdentChar;
 
   function wsHtml(text) {
     return renderOpts.showWhitespace ? '<span class="tok-ws">' + text + '</span>' : text;
