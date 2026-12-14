@@ -117,6 +117,12 @@
       context: null
     },
 
+    _ctxState: {
+      open: false,
+      payload: null,
+      actions: []
+    },
+
     _popoverHideTimer: null,
     _popoverVar: null,
     _popoverPinnedHover: false,
@@ -130,10 +136,12 @@
         command: document.getElementById('command-modal'),
         exportModal: document.getElementById('export-modal'),
         renameModal: document.getElementById('rename-modal'),
-        popover: document.getElementById('var-popover')
+        popover: document.getElementById('var-popover'),
+        contextMenu: document.getElementById('editor-context-menu')
       };
 
       this._bindPopoverEvents();
+      this._bindContextMenuEvents();
     },
 
     setContext(analysis, filename) {
@@ -170,6 +178,7 @@
 
     hasOpenOverlay() {
       return (
+        this._ctxState.open ||
         this._findState.open ||
         this._cmdState.open ||
         this._exportState.open ||
@@ -179,6 +188,10 @@
     },
 
     closeTopmost() {
+      if (this._ctxState.open) {
+        this.closeContextMenu();
+        return true;
+      }
       if (this._els.popover && !this._els.popover.hidden) {
         this.hideVarPopover(true);
       }
@@ -208,10 +221,13 @@
     /* ======================================================================
        1. Find & Replace (#find-overlay)
        ====================================================================== */
-    openFind(withReplace) {
+    openFind(withReplace, initialQuery) {
       if (!this._els.find) return;
       this._findState.open = true;
       this._findState.showReplace = Boolean(withReplace);
+      if (typeof initialQuery === 'string' && initialQuery.length > 0) {
+        this._findState.query = initialQuery;
+      }
       this._els.find.hidden = false;
       this._renderFindBar();
 
@@ -1194,6 +1210,259 @@
         this._popoverVar = null;
         this._popoverPinnedHover = false;
       }
+    },
+
+    /* ======================================================================
+       7. Editor Context Menu (#editor-context-menu)
+       ====================================================================== */
+    _bindContextMenuEvents() {
+      const menu = this._els.contextMenu;
+      if (!menu) return;
+
+      menu.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-ctx-idx]');
+        if (!btn || btn.disabled) return;
+        const idx = parseInt(btn.getAttribute('data-ctx-idx'), 10);
+        const fn = this._ctxState.actions[idx];
+        this.closeContextMenu();
+        if (typeof fn === 'function') {
+          fn();
+        }
+      });
+
+      menu.addEventListener('keydown', (e) => {
+        const items = Array.from(menu.querySelectorAll('.ctx-item:not(:disabled)'));
+        if (!items.length) return;
+        const curIdx = items.indexOf(document.activeElement);
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          const next = items[(curIdx + 1) % items.length];
+          if (next) next.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          const prev = items[(curIdx - 1 + items.length) % items.length];
+          if (prev) prev.focus();
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          items[0].focus();
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          items[items.length - 1].focus();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.closeContextMenu();
+          if (this._callbacks.onFocusEditor) this._callbacks.onFocusEditor();
+        }
+      });
+
+      document.addEventListener('mousedown', (e) => {
+        if (!this._ctxState.open) return;
+        if (menu.contains(e.target)) return;
+        this.closeContextMenu();
+      });
+
+      window.addEventListener('resize', () => {
+        if (this._ctxState.open) this.closeContextMenu();
+      });
+
+      window.addEventListener('blur', () => {
+        if (this._ctxState.open) this.closeContextMenu();
+      });
+    },
+
+    isContextMenuOpen() {
+      return Boolean(this._ctxState.open);
+    },
+
+    closeContextMenu() {
+      const menu = this._els.contextMenu;
+      if (!menu || !this._ctxState.open) return;
+      this._ctxState.open = false;
+      this._ctxState.payload = null;
+      this._ctxState.actions = [];
+      menu.hidden = true;
+    },
+
+    openContextMenu(payload) {
+      const menu = this._els.contextMenu;
+      if (!menu || !payload) return;
+
+      this.hideVarPopover(true);
+      if (Cobolt.UI.DisplaySettings && typeof Cobolt.UI.DisplaySettings.isOpen === 'function' && Cobolt.UI.DisplaySettings.isOpen()) {
+        Cobolt.UI.DisplaySettings.close();
+      }
+      if (Cobolt.UI.FormatPanel && typeof Cobolt.UI.FormatPanel.isOpen === 'function' && Cobolt.UI.FormatPanel.isOpen()) {
+        Cobolt.UI.FormatPanel.close();
+      }
+
+      const ed = this._callbacks.getEditor ? this._callbacks.getEditor() : null;
+      const sym = payload.symbol || null;
+      const word = payload.word || '';
+      const hasSel = Boolean(payload.hasSelection);
+      const selectedText = payload.selectedText || '';
+
+      const actions = [];
+      const rowsHtml = [];
+
+      const addSep = () => {
+        if (rowsHtml.length > 0 && rowsHtml[rowsHtml.length - 1] !== '<div class="ctx-sep" role="separator"></div>') {
+          rowsHtml.push('<div class="ctx-sep" role="separator"></div>');
+        }
+      };
+
+      const addItem = (label, kbd, disabled, handler) => {
+        const idx = actions.length;
+        actions.push(handler);
+        rowsHtml.push(
+          '<button type="button" class="ctx-item" role="menuitem" data-ctx-idx="' + idx + '"' +
+            (disabled ? ' disabled' : '') + '>' +
+            '<span>' + esc(label) + '</span>' +
+            (kbd ? '<span class="ctx-kbd">' + esc(kbd) + '</span>' : '') +
+          '</button>'
+        );
+      };
+
+      // 1. Symbol-specific COBOL actions
+      if (sym && sym.kind === 'variable') {
+        rowsHtml.push(
+          '<div class="ctx-header">' +
+            '<span class="ctx-header-name">' + esc(sym.name) + '</span>' +
+            '<span class="ctx-header-kind">Variable</span>' +
+          '</div>'
+        );
+        addItem('Ir a declaración', 'Ln ' + (sym.declarationLine || 1), false, () => {
+          if (this._callbacks.onJump) this._callbacks.onJump(sym.declarationLine || 1, 8);
+        });
+        addItem('Ver usos en panel', '', false, () => {
+          if (this._callbacks.onSelectVariable) this._callbacks.onSelectVariable(sym.name);
+        });
+        addItem('Renombrar símbolo…', 'F2', false, () => {
+          if (this._callbacks.onRenameVariable) this._callbacks.onRenameVariable(sym.name);
+        });
+        addItem('Siguiente ocurrencia', 'F3', false, () => {
+          if (ed && typeof ed.jumpToNextOccurrence === 'function') ed.jumpToNextOccurrence(1);
+        });
+        addSep();
+      } else if (sym && sym.kind === 'paragraph') {
+        rowsHtml.push(
+          '<div class="ctx-header">' +
+            '<span class="ctx-header-name">' + esc(sym.name) + '</span>' +
+            '<span class="ctx-header-kind">Párrafo</span>' +
+          '</div>'
+        );
+        addItem('Ir a definición', 'Ln ' + (sym.declarationLine || 1), false, () => {
+          if (this._callbacks.onJump) this._callbacks.onJump(sym.declarationLine || 1, 8);
+        });
+        addItem('Ver impacto en panel', '', false, () => {
+          if (this._callbacks.onSelectParagraph) this._callbacks.onSelectParagraph(sym.name, sym.declarationLine);
+        });
+        addItem('Ver en grafo de flujo', '', false, () => {
+          if (this._callbacks.onOpenGraph) this._callbacks.onOpenGraph(sym.name);
+        });
+        addItem('Renombrar párrafo…', 'F2', false, () => {
+          if (this._callbacks.onRenameParagraph) this._callbacks.onRenameParagraph(sym.name);
+        });
+        addItem('Siguiente ocurrencia', 'F3', false, () => {
+          if (ed && typeof ed.jumpToNextOccurrence === 'function') ed.jumpToNextOccurrence(1);
+        });
+        addSep();
+      }
+
+      // 2. Clipboard / Edit
+      addItem('Cortar', 'Ctrl+X', !hasSel, () => {
+        if (!ed || typeof ed.getSelectionOffsets !== 'function' || typeof ed.replaceOffsetRange !== 'function') return;
+        const sel = ed.getSelectionOffsets();
+        if (sel.end <= sel.start) return;
+        const text = ed.getValue().slice(sel.start, sel.end);
+        copyToClipboard(text).catch(() => {});
+        ed.replaceOffsetRange(sel.start, sel.end, '');
+      });
+
+      addItem(hasSel ? 'Copiar' : (word ? 'Copiar "' + word + '"' : 'Copiar'), 'Ctrl+C', !hasSel && !word, () => {
+        const text = hasSel ? selectedText : word;
+        if (!text) return;
+        copyToClipboard(text).then(() => {
+          if (!hasSel) Cobolt.UI.Toast.show('Copiado: ' + text, 'info');
+        }).catch(() => {});
+      });
+
+      addItem('Pegar', 'Ctrl+V', false, () => {
+        if (!ed || typeof ed.getSelectionOffsets !== 'function' || typeof ed.replaceOffsetRange !== 'function') return;
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+          Cobolt.UI.Toast.show('Usa Ctrl+V para pegar desde el teclado.', 'info');
+          return;
+        }
+        const sel = ed.getSelectionOffsets();
+        navigator.clipboard.readText().then((clipText) => {
+          if (typeof clipText === 'string') {
+            ed.replaceOffsetRange(sel.start, sel.end, clipText);
+          }
+        }).catch(() => {
+          Cobolt.UI.Toast.show('Usa Ctrl+V para pegar desde el teclado.', 'info');
+        });
+      });
+
+      addSep();
+
+      // 3. COBOL Code Actions
+      addItem('Comentar / descomentar', 'Ctrl+/', false, () => {
+        if (ed && typeof ed.toggleComment === 'function') ed.toggleComment();
+      });
+      addItem('Indentar', 'Tab', false, () => {
+        if (ed && typeof ed.indentLines === 'function') ed.indentLines(false);
+      });
+      addItem('Desindentar', 'Shift+Tab', false, () => {
+        if (ed && typeof ed.indentLines === 'function') ed.indentLines(true);
+      });
+      addItem('Buscar…', 'Ctrl+F', false, () => {
+        let query = '';
+        if (hasSel && selectedText.indexOf('\n') === -1) {
+          query = selectedText.trim();
+        } else if (sym && sym.name) {
+          query = sym.name;
+        } else if (word) {
+          query = word;
+        }
+        this.openFind(false, query);
+      });
+      addItem('Autocompletar', 'Ctrl+Space', false, () => {
+        if (this._callbacks.onOpenAutocomplete) this._callbacks.onOpenAutocomplete();
+      });
+
+      addSep();
+
+      // 4. Tools
+      addItem('Columnas y formato…', '', false, () => {
+        if (this._callbacks.onOpenFormat) this._callbacks.onOpenFormat();
+      });
+      addItem('Ir a línea…', 'Ctrl+G', false, () => {
+        if (this._callbacks.onOpenGoTo) this._callbacks.onOpenGoTo();
+      });
+
+      this._ctxState.open = true;
+      this._ctxState.payload = payload;
+      this._ctxState.actions = actions;
+
+      menu.innerHTML = rowsHtml.join('');
+      menu.hidden = false;
+
+      const pad = 8;
+      const rect = menu.getBoundingClientRect();
+      let left = Number(payload.x) || 0;
+      let top = Number(payload.y) || 0;
+
+      if (left + rect.width > window.innerWidth - pad) {
+        left = Math.max(pad, window.innerWidth - rect.width - pad);
+      }
+      if (top + rect.height > window.innerHeight - pad) {
+        top = Math.max(pad, window.innerHeight - rect.height - pad);
+      }
+      if (left < pad) left = pad;
+      if (top < pad) top = pad;
+
+      menu.style.left = Math.round(left) + 'px';
+      menu.style.top = Math.round(top) + 'px';
     }
   };
 })(window.Cobolt);

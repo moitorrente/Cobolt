@@ -304,7 +304,34 @@
           onSelectVariable: selectVariableInPanel,
           onSelectParagraph: selectParagraphInPanel,
           onRenameVariable: renameVariable,
-          onRenameParagraph: renameParagraph
+          onRenameParagraph: renameParagraph,
+          onOpenGraph: (focusPara) => {
+            if (Cobolt.UI.FlowGraph) {
+              Cobolt.UI.FlowGraph.open(null, focusPara || null);
+            }
+          },
+          onOpenFormat: () => {
+            if (Cobolt.UI.DisplaySettings && Cobolt.UI.DisplaySettings.isOpen()) {
+              Cobolt.UI.DisplaySettings.close();
+            }
+            if (Cobolt.UI.FormatPanel) {
+              Cobolt.UI.FormatPanel.open();
+            }
+          },
+          onOpenGoTo: () => {
+            if (Cobolt.UI.Overlays) {
+              const lineCount = (this._analysis && this._analysis.lineCount) || 1;
+              const curPos = this._editor && typeof this._editor.getCursorPosition === 'function'
+                ? this._editor.getCursorPosition()
+                : { line: 1 };
+              Cobolt.UI.Overlays.openGoTo(lineCount, curPos && curPos.line ? curPos.line : 1);
+            }
+          },
+          onOpenAutocomplete: () => {
+            if (Cobolt.Autocomplete && typeof Cobolt.Autocomplete.open === 'function') {
+              Cobolt.Autocomplete.open(this._editor, this._analysis);
+            }
+          }
         });
       }
 
@@ -711,6 +738,12 @@
       Cobolt.Events.on('editor:request-autocomplete', () => {
         if (Cobolt.Autocomplete && typeof Cobolt.Autocomplete.open === 'function') {
           Cobolt.Autocomplete.open(this._editor, this._analysis);
+        }
+      });
+
+      Cobolt.Events.on('editor:contextmenu', (payload) => {
+        if (Cobolt.UI.Overlays && typeof Cobolt.UI.Overlays.openContextMenu === 'function') {
+          Cobolt.UI.Overlays.openContextMenu(payload);
         }
       });
     },

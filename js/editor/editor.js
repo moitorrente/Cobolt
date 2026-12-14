@@ -939,11 +939,75 @@
       }, 350);
     }
 
+    function getPointLineCol(clientX, clientY) {
+      syncDocumentCache(false);
+      const rect = textarea.getBoundingClientRect();
+      const relX = clientX - rect.left - metrics.padLeft + textarea.scrollLeft;
+      const relY = clientY - rect.top - metrics.padTop + textarea.scrollTop;
+      const total = cachedLines.length;
+      const row = Math.max(0, Math.min(Math.floor(relY / (metrics.lineHeight || 21)), total - 1));
+      const lineText = cachedLines[row] || '';
+      const rawCol = relX <= 0 ? 0 : Math.floor(relX / (metrics.charWidth || 8));
+      const col = Math.max(0, Math.min(rawCol, lineText.length));
+      const lineNum = row + 1;
+      const columnNum = col + 1;
+      return {
+        line: lineNum,
+        column: columnNum,
+        offset: getOffsetForLineCol(lineNum, columnNum)
+      };
+    }
+
+    function handleContextMenu(e) {
+      if (e.shiftKey) return;
+      e.preventDefault();
+      cancelHoverInspector(true);
+      if (Cobolt && Cobolt.Autocomplete && typeof Cobolt.Autocomplete.close === 'function') {
+        Cobolt.Autocomplete.close();
+      }
+
+      syncDocumentCache(false);
+      const pt = getPointLineCol(e.clientX, e.clientY);
+      const curStart = textarea.selectionStart;
+      const curEnd = textarea.selectionEnd;
+
+      if (!(curEnd > curStart && pt.offset >= curStart && pt.offset <= curEnd)) {
+        textarea.focus();
+        textarea.setSelectionRange(pt.offset, pt.offset);
+        notifyCursor();
+      }
+
+      const selStart = textarea.selectionStart;
+      const selEnd = textarea.selectionEnd;
+      const hasSelection = selEnd > selStart;
+      const selectedText = hasSelection ? cachedValue.slice(selStart, selEnd) : '';
+
+      const Symbols = Cobolt && Cobolt.Analyzer && Cobolt.Analyzer.Symbols;
+      const symbol = (Symbols && analysisResult)
+        ? Symbols.resolveSymbolAt(cachedValue, analysisResult, pt.line, pt.column, cachedLines)
+        : null;
+      const wordRange = getWordRangeAtOffset(cachedValue, pt.offset);
+
+      emit('editor:contextmenu', {
+        x: e.clientX,
+        y: e.clientY,
+        line: pt.line,
+        column: pt.column,
+        symbol: symbol,
+        word: wordRange ? wordRange.word : '',
+        hasSelection: hasSelection,
+        selectedText: selectedText
+      });
+    }
+
     function handleMouseDown(e) {
       clearTimeout(hoverTimer);
       hoverTimer = null;
       if (Cobolt && Cobolt.Autocomplete && typeof Cobolt.Autocomplete.close === 'function') {
         Cobolt.Autocomplete.close();
+      }
+      if (Cobolt && Cobolt.UI && Cobolt.UI.Overlays && typeof Cobolt.UI.Overlays.closeContextMenu === 'function') {
+        Cobolt.UI.Overlays.closeContextMenu();
       }
 
       if (e.altKey || e.ctrlKey || e.metaKey) {
@@ -972,31 +1036,11 @@
     // Smart COBOL Keyboard Handling (Tab, Shift+Tab, Enter, Ctrl+/)
     // ------------------------------------------------------------------------
 
-    function handleSmartTab(e) {
-      e.preventDefault();
+    function indentLines(outdent) {
       const val = textarea.value;
       const selStart = textarea.selectionStart;
       const selEnd = textarea.selectionEnd;
 
-      // Single-caret Tab (no selection, not Shift)
-      if (!e.shiftKey && selStart === selEnd) {
-        const pos = computeLineAndCol(selStart);
-        const col = pos.column;
-        let targetCol;
-        if (col < 8) {
-          targetCol = 8;
-        } else if (col < 12) {
-          targetCol = 12;
-        } else {
-          targetCol = 12 + (Math.floor((col - 12) / 4) + 1) * 4;
-        }
-        const spaces = ' '.repeat(Math.max(1, targetCol - col));
-        replaceRange(selStart, selEnd, spaces, selStart + spaces.length, selStart + spaces.length);
-        notifyChange();
-        return;
-      }
-
-      // Multi-line Tab or Shift+Tab
       const blockStart = val.lastIndexOf('\n', selStart - 1) + 1;
       let blockEnd = val.indexOf('\n', selEnd);
       if (blockEnd === -1) blockEnd = val.length;
@@ -1011,7 +1055,7 @@
       const block = val.slice(blockStart, blockEnd);
       const lines = block.split('\n');
       const updated = lines.map(function (line) {
-        if (e.shiftKey) {
+        if (outdent) {
           // Outdent up to 4 spaces starting at Area A (index 7), keeping cols 1-7 intact
           if (line.length > 7) {
             const prefix = line.slice(0, 7);
@@ -1038,6 +1082,32 @@
         scrollLeft: oldScrollLeft
       });
       notifyChange();
+    }
+
+    function handleSmartTab(e) {
+      e.preventDefault();
+      const selStart = textarea.selectionStart;
+      const selEnd = textarea.selectionEnd;
+
+      // Single-caret Tab (no selection, not Shift)
+      if (!e.shiftKey && selStart === selEnd) {
+        const pos = computeLineAndCol(selStart);
+        const col = pos.column;
+        let targetCol;
+        if (col < 8) {
+          targetCol = 8;
+        } else if (col < 12) {
+          targetCol = 12;
+        } else {
+          targetCol = 12 + (Math.floor((col - 12) / 4) + 1) * 4;
+        }
+        const spaces = ' '.repeat(Math.max(1, targetCol - col));
+        replaceRange(selStart, selEnd, spaces, selStart + spaces.length, selStart + spaces.length);
+        notifyChange();
+        return;
+      }
+
+      indentLines(Boolean(e.shiftKey));
     }
 
     function handleSmartEnter(e) {
@@ -1570,7 +1640,12 @@
       if (Cobolt && Cobolt.Autocomplete && typeof Cobolt.Autocomplete.close === 'function') {
         Cobolt.Autocomplete.close();
       }
+      if (Cobolt && Cobolt.UI && Cobolt.UI.Overlays && typeof Cobolt.UI.Overlays.closeContextMenu === 'function') {
+        Cobolt.UI.Overlays.closeContextMenu();
+      }
     });
+
+    textarea.addEventListener('contextmenu', handleContextMenu);
 
     textarea.addEventListener('keydown', handleKeyDown);
     textarea.addEventListener('keyup', notifyCursor);
@@ -1642,6 +1717,7 @@
       setAnalysis: setAnalysis,
       goToLine: goToLine,
       toggleComment: toggleComment,
+      indentLines: indentLines,
       findMatches: findMatches,
       selectMatch: selectMatch,
       replaceCurrent: replaceCurrent,
