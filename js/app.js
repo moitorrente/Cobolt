@@ -106,6 +106,7 @@
         btnGraph: document.getElementById('btn-graph'),
         btnExport: document.getElementById('btn-export'),
         btnFormat: document.getElementById('btn-format'),
+        btnDiff: document.getElementById('btn-diff'),
         btnTogglePanel: document.getElementById('btn-toggle-panel'),
         btnDisplay: document.getElementById('btn-display'),
         btnTheme: document.getElementById('btn-theme'),
@@ -331,6 +332,11 @@
             if (Cobolt.Autocomplete && typeof Cobolt.Autocomplete.open === 'function') {
               Cobolt.Autocomplete.open(this._editor, this._analysis);
             }
+          },
+          onOpenDiff: () => {
+            if (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.open === 'function') {
+              Cobolt.UI.DiffModal.open();
+            }
           }
         });
       }
@@ -349,6 +355,20 @@
             }
             if (isOpen && Cobolt.UI.DisplaySettings && Cobolt.UI.DisplaySettings.isOpen()) {
               Cobolt.UI.DisplaySettings.close();
+            }
+          }
+        });
+      }
+
+      if (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.init === 'function') {
+        Cobolt.UI.DiffModal.init({
+          getEditor: () => this._editor,
+          getBaseline: () => this._baselineCode,
+          getFilename: () => this._filename,
+          onJump: jumpTo,
+          onFocusEditor: () => {
+            if (this._editor && typeof this._editor.focus === 'function') {
+              this._editor.focus();
             }
           }
         });
@@ -431,6 +451,14 @@
           }
           if (Cobolt.UI.FormatPanel) {
             Cobolt.UI.FormatPanel.toggle();
+          }
+        });
+      }
+
+      if (this._els.btnDiff) {
+        this._els.btnDiff.addEventListener('click', () => {
+          if (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.open === 'function') {
+            Cobolt.UI.DiffModal.open();
           }
         });
       }
@@ -1154,6 +1182,10 @@
           }
           if (Cobolt.Autocomplete && Cobolt.Autocomplete.isOpen()) {
             Cobolt.Autocomplete.close();
+            return;
+          }
+          if (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.isOpen === 'function' && Cobolt.UI.DiffModal.isOpen()) {
+            Cobolt.UI.DiffModal.close();
             return;
           }
           if (Cobolt.UI.Overlays && Cobolt.UI.Overlays.closeTopmost()) {

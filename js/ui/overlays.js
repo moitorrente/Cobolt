@@ -157,7 +157,8 @@
         this._cmdState.open ||
         this._exportState.open ||
         this._renameState.open ||
-        (this._els.goto && !this._els.goto.hidden)
+        (this._els.goto && !this._els.goto.hidden) ||
+        (Cobolt.UI.DiffModal && typeof Cobolt.UI.DiffModal.isOpen === 'function' && Cobolt.UI.DiffModal.isOpen())
       );
     },
 
@@ -1435,6 +1436,9 @@
       // 4. Tools
       addItem('Columnas y formato…', '', false, () => {
         if (this._callbacks.onOpenFormat) this._callbacks.onOpenFormat();
+      });
+      addItem('Comparar cambios (Diff)…', '', false, () => {
+        if (this._callbacks.onOpenDiff) this._callbacks.onOpenDiff();
       });
       addItem('Ir a línea…', 'Ctrl+G', false, () => {
         if (this._callbacks.onOpenGoTo) this._callbacks.onOpenGoTo();

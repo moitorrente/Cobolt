@@ -66,6 +66,10 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="6" x2="16" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/><line x1="20" y1="4" x2="20" y2="20" stroke-dasharray="2 2"/></svg>
           <span>Formato</span>
         </button>
+        <button id="btn-diff" class="icon-btn" title="Comparar cambios (Diff)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><line x1="5" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="19" y2="9"/><line x1="16" y1="13" x2="19" y2="13"/></svg>
+          <span>Diff</span>
+        </button>
 
         <span class="topbar-sep" aria-hidden="true"></span>
 
@@ -195,11 +199,13 @@
   <div id="command-modal" class="modal-backdrop" hidden></div>
   <div id="export-modal" class="modal-backdrop" hidden></div>
   <div id="rename-modal" class="modal-backdrop" hidden></div>
+  <div id="diff-modal" class="modal-backdrop" hidden></div>
   <div id="var-popover" class="var-popover" hidden></div>
   <div id="editor-context-menu" class="context-menu" role="menu" aria-label="Menú contextual del editor" hidden></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <input type="file" id="hidden-file-input" accept=".cbl,.cob,.pco,.cpy,.txt,.sqb" hidden>
+  <input type="file" id="diff-file-input" accept=".cbl,.cob,.pco,.cpy,.txt,.sqb" hidden>
 
   <!-- Carga ordenada de scripts clásicos (compatible con file:// y HTTP/PWA) -->
   <script src="./js/namespace.js"></script>
@@ -228,6 +234,7 @@
   <script src="./js/ui/overlays.js"></script>
   <script src="./js/ui/display-settings.js"></script>
   <script src="./js/ui/format-panel.js"></script>
+  <script src="./js/ui/diff-modal.js"></script>
 
   <!-- Controlador principal -->
   <script src="./js/app.js"></script>
