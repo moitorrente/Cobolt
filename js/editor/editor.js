@@ -197,6 +197,11 @@
     let blockMatchIndexVal = null;
     let blockMatchIndexParaCount = -1;
     let currentBlockMatch = null;
+    let decorTimer = null;
+    let lastGutterSig = '';
+    let gutterDirtyVersion = 0;
+    let lastDiagSig = '';
+    let lastCursorSig = '';
 
     // Hover inspector state
     let hoverTimer = null;
@@ -264,7 +269,10 @@
           changed = true;
         }
       });
-      if (changed) emitBookmarksChange();
+      if (changed) {
+        gutterDirtyVersion++;
+        emitBookmarksChange();
+      }
     }
 
     function adjustBookmarksForLineDiff(prevLines, nextLines) {
@@ -303,7 +311,10 @@
       if (updated.size !== bookmarks.size) changed = true;
       bookmarks.clear();
       updated.forEach(function (ln) { bookmarks.add(ln); });
-      if (changed) emitBookmarksChange();
+      if (changed) {
+        gutterDirtyVersion++;
+        emitBookmarksChange();
+      }
     }
 
     function getBookmarks() {
@@ -341,7 +352,8 @@
         bookmarks.add(target);
         added = true;
       }
-      renderGutterWindow(renderedStartIdx, renderedEndIdx);
+      gutterDirtyVersion++;
+      renderGutterWindow(renderedStartIdx, renderedEndIdx, true);
       emitBookmarksChange();
       return { line: target, added: added, total: bookmarks.size };
     }
@@ -349,7 +361,8 @@
     function clearBookmarks() {
       if (bookmarks.size === 0) return;
       bookmarks.clear();
-      renderGutterWindow(renderedStartIdx, renderedEndIdx);
+      gutterDirtyVersion++;
+      renderGutterWindow(renderedStartIdx, renderedEndIdx, true);
       emitBookmarksChange();
     }
 
@@ -488,11 +501,17 @@
       }
     }
 
-    function renderGutterWindow(startIdx, endIdx) {
+    function renderGutterWindow(startIdx, endIdx, forceGutter) {
       if (endIdx < startIdx) {
         gutterInner.innerHTML = '';
+        lastGutterSig = '';
         return;
       }
+      const sig = startIdx + ':' + endIdx + ':' + cachedLines.length + ':' + gutterDirtyVersion;
+      if (!forceGutter && sig === lastGutterSig && gutterInner.children.length === (endIdx - startIdx + 1)) {
+        return;
+      }
+      lastGutterSig = sig;
       const count = endIdx - startIdx + 1;
       const parts = new Array(count);
       for (let i = startIdx; i <= endIdx; i++) {
@@ -797,10 +816,50 @@
         highlightCode.innerHTML = parts.join('');
       }
 
-      renderGutterWindow(renderedStartIdx, renderedEndIdx);
+      renderGutterWindow(renderedStartIdx, renderedEndIdx, false);
       renderBlockMatchWindow();
       renderOccurrencesWindow();
       applyScrollTransforms();
+    }
+
+    function scheduleDecorations(delayMs, forceOcc) {
+      clearTimeout(decorTimer);
+      if (delayMs <= 0) {
+        decorTimer = null;
+        updateOccurrences(Boolean(forceOcc));
+        updateBlockMatch();
+        return;
+      }
+      decorTimer = setTimeout(function () {
+        decorTimer = null;
+        updateOccurrences(Boolean(forceOcc));
+        updateBlockMatch();
+      }, delayMs);
+    }
+
+    function tryPatchSingleLine(prevLineCount, prevLineIdx, prevNextExecSql) {
+      if (cachedLines.length !== prevLineCount) return false;
+      const curLineIdx = computeLineAndCol(textarea.selectionStart).line - 1;
+      if (curLineIdx !== prevLineIdx) return false;
+      if (curLineIdx < renderedStartIdx || curLineIdx > renderedEndIdx) return false;
+      if (highlightCode.children.length !== (renderedEndIdx - renderedStartIdx + 1)) return false;
+
+      const curNextExecSql = (curLineIdx + 1 < cachedExecSqlIn.length) ? cachedExecSqlIn[curLineIdx + 1] : null;
+      if (prevNextExecSql !== curNextExecSql) return false;
+      if (!Cobolt || !Cobolt.Highlighter || typeof Cobolt.Highlighter.highlightLine !== 'function') return false;
+
+      const lineEl = highlightCode.children[curLineIdx - renderedStartIdx];
+      if (!lineEl) return false;
+
+      const diags = diagByLine.get(curLineIdx + 1);
+      const hasOverflow72 = Array.isArray(diags) && diags.some(function (d) { return d && d.code === 'FMT001'; });
+      const res = Cobolt.Highlighter.highlightLine(
+        cachedLines[curLineIdx],
+        Boolean(cachedExecSqlIn[curLineIdx]),
+        { hasOverflow72: hasOverflow72 }
+      );
+      lineEl.innerHTML = res.html;
+      return true;
     }
 
     function ensureBlockMatchIndex() {
@@ -886,7 +945,17 @@
       renderViewport(true);
     }
 
-    function notifyCursor() {
+    function notifyCursor(cursorOpts) {
+      const co = cursorOpts || {};
+      const selStart = textarea.selectionStart;
+      const selEnd = textarea.selectionEnd;
+      const valLen = textarea.value.length;
+      const cursorSig = selStart + ':' + selEnd + ':' + valLen;
+      if (co.fromKeyup && cursorSig === lastCursorSig) {
+        return;
+      }
+      lastCursorSig = cursorSig;
+
       const info = getCursorPosition();
       info.paneId = paneId;
       const prevLine = activeLineNum;
@@ -898,16 +967,37 @@
         rulerCursorCol.style.left = ((info.column - 1) * metrics.charWidth) + 'px';
       }
       updateActiveLinePosition();
-      updateOccurrences(false);
-      updateBlockMatch();
       emit('editor:cursor', info);
+
+      if (co.fromEdit) {
+        scheduleDecorations(140, false);
+      } else {
+        if (blockMatchIndexVal === cachedValue) {
+          updateBlockMatch();
+        } else {
+          scheduleDecorations(80, false);
+        }
+        clearTimeout(decorTimer);
+        decorTimer = setTimeout(function () {
+          decorTimer = null;
+          updateOccurrences(false);
+          if (blockMatchIndexVal !== cachedValue) updateBlockMatch();
+        }, 45);
+      }
     }
 
     function notifyChange() {
+      const prevLineCount = cachedLines.length;
+      const prevLineIdx = Math.max(0, activeLineNum - 1);
+      const prevNextExecSql = (prevLineIdx + 1 < cachedExecSqlIn.length) ? cachedExecSqlIn[prevLineIdx + 1] : null;
+
       syncDocumentCache(false);
       blockMatchIndexVal = null;
-      renderViewport(true);
-      notifyCursor();
+
+      if (!tryPatchSingleLine(prevLineCount, prevLineIdx, prevNextExecSql)) {
+        renderViewport(true);
+      }
+      notifyCursor({ fromEdit: true });
       emit('editor:change', { value: cachedValue, lineCount: cachedLines.length, paneId: paneId });
     }
 
@@ -1900,6 +1990,10 @@
       redoStack.length = 0;
       renderedStartIdx = 0;
       renderedEndIdx = -1;
+      lastGutterSig = '';
+      lastDiagSig = '';
+      lastCursorSig = '';
+      gutterDirtyVersion++;
       clearColumnSelection();
       if (!keepBookmarks) {
         bookmarks.clear();
@@ -1909,6 +2003,7 @@
       syncDocumentCache(true);
       renderViewport(true);
       notifyCursor();
+      scheduleDecorations(0, true);
 
       if (!silent) {
         emit('editor:change', {
@@ -1940,31 +2035,40 @@
       blockMatchIndexVal = null;
       syncDocumentCache(true);
       renderViewport(true);
-      updateOccurrences(true);
-      updateBlockMatch();
+      scheduleDecorations(160, true);
       return true;
     }
 
     function setDiagnostics(diagnostics) {
-      diagByLine = new Map();
-      if (Array.isArray(diagnostics)) {
-        for (let i = 0; i < diagnostics.length; i++) {
-          const d = diagnostics[i];
-          if (!d || typeof d.line !== 'number' || d.line < 1) continue;
-          if (!diagByLine.has(d.line)) {
-            diagByLine.set(d.line, []);
-          }
-          diagByLine.get(d.line).push(d);
-        }
+      const list = Array.isArray(diagnostics) ? diagnostics : [];
+      const sigParts = new Array(list.length);
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        sigParts[i] = d ? (d.line + ':' + (d.severity || '') + ':' + (d.code || '')) : '';
       }
+      const nextSig = sigParts.join('|');
+      if (nextSig === lastDiagSig) {
+        return;
+      }
+      lastDiagSig = nextSig;
+
+      diagByLine = new Map();
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        if (!d || typeof d.line !== 'number' || d.line < 1) continue;
+        if (!diagByLine.has(d.line)) {
+          diagByLine.set(d.line, []);
+        }
+        diagByLine.get(d.line).push(d);
+      }
+      gutterDirtyVersion++;
       renderViewport(true);
     }
 
     function setAnalysis(result) {
       analysisResult = result || null;
       blockMatchIndexParaCount = -1;
-      updateOccurrences(true);
-      updateBlockMatch();
+      scheduleDecorations(60, true);
     }
 
     function applyFullEdit(newText) {
@@ -2482,7 +2586,9 @@
       emit('editor:focus', { paneId: paneId });
     });
     textarea.addEventListener('keydown', handleKeyDown);
-    textarea.addEventListener('keyup', notifyCursor);
+    textarea.addEventListener('keyup', function () {
+      notifyCursor({ fromKeyup: true });
+    });
     textarea.addEventListener('click', notifyCursor);
     textarea.addEventListener('select', notifyCursor);
     textarea.addEventListener('mousemove', handleMouseMove);

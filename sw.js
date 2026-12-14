@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cobolt-v1.0.27';
+const CACHE_NAME = 'cobolt-v1.0.28';
 const ASSETS = [
   './',
   './index.html',

@@ -964,6 +964,7 @@
     _bindEditorEvents() {
       let analyzeTimer = null;
       let saveTimer = null;
+      let splitSyncTimer = null;
 
       Cobolt.Events.on('editor:focus', (payload) => {
         const pid = (payload && payload.paneId === 'secondary') ? 'secondary' : 'primary';
@@ -1004,13 +1005,19 @@
         if (this._splitOpen) {
           const otherEd = sourcePane === 'secondary' ? this._editor : this._secondaryEditor;
           if (otherEd && typeof otherEd.syncExternalValue === 'function') {
-            otherEd.syncExternalValue(code);
+            clearTimeout(splitSyncTimer);
+            splitSyncTimer = setTimeout(() => {
+              splitSyncTimer = null;
+              if (this._splitOpen) {
+                otherEd.syncExternalValue(code);
+              }
+            }, 50);
           }
         }
 
         this._setDirty(true);
 
-        const delay = lineCount >= 2500 ? 500 : (lineCount >= 800 ? 350 : 180);
+        const delay = lineCount >= 2500 ? 600 : (lineCount >= 800 ? 400 : 280);
         clearTimeout(analyzeTimer);
         analyzeTimer = setTimeout(() => {
           this._runAnalysis(code);
