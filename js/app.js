@@ -79,6 +79,8 @@
     _els: {},
 
     init() {
+      if (this._initialized) return;
+      this._initialized = true;
       this._cacheElements();
       this._initDisplaySettings();
       this._initPanelState();
@@ -1675,6 +1677,7 @@
        Service Worker (solo HTTP / HTTPS, nunca en file://)
        ====================================================================== */
     _registerServiceWorker() {
+      if (window.__COBOLT_STANDALONE__) return;
       const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
       if (!isHttp || !('serviceWorker' in navigator)) return;
 
@@ -1686,7 +1689,11 @@
     }
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      Cobolt.App.init();
+    });
+  } else {
     Cobolt.App.init();
-  });
+  }
 })(window.Cobolt);
