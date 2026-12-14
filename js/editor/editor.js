@@ -96,6 +96,7 @@
       throw new Error('Cobolt.Editor.create requires a valid mountEl');
     }
     const opts = options || {};
+    const paneId = opts.paneId || 'primary';
 
     // Build editor DOM structure
     mountEl.innerHTML =
@@ -124,6 +125,8 @@
             '</div>' +
             '<div class="editor-active-line" aria-hidden="true"></div>' +
             '<div class="editor-flash-line" aria-hidden="true"></div>' +
+            '<div class="editor-block-match" aria-hidden="true"></div>' +
+            '<div class="editor-col-selection" aria-hidden="true"></div>' +
             '<div class="editor-occurrences" aria-hidden="true"></div>' +
             '<pre class="editor-highlight" aria-hidden="true"><code></code></pre>' +
             '<textarea class="editor-textarea" aria-label="Editor de código COBOL" ' +
@@ -142,6 +145,8 @@
     const guidesEl = mountEl.querySelector('.editor-guides');
     const activeLineEl = mountEl.querySelector('.editor-active-line');
     const flashLineEl = mountEl.querySelector('.editor-flash-line');
+    const blockMatchEl = mountEl.querySelector('.editor-block-match');
+    const colSelEl = mountEl.querySelector('.editor-col-selection');
     const occurrencesEl = mountEl.querySelector('.editor-occurrences');
     const highlightPre = mountEl.querySelector('.editor-highlight');
     const highlightCode = highlightPre.querySelector('code');
@@ -156,7 +161,17 @@
     let currentMatchIndex = -1;
     let lastFindQuery = '';
     let lastFindOpts = {};
+    let lastFindError = null;
     let flashTimer = null;
+
+    // Bookmarks & Column Mode state
+    const bookmarks = new Set();
+    const BOOKMARK_SVG =
+      '<svg viewBox="0 0 12 12" width="10" height="10" fill="currentColor" aria-hidden="true">' +
+      '<path d="M2.5 1.5h7a.5.5 0 0 1 .5.5v8.5L6 8.3l-4 2.2V2a.5.5 0 0 1 .5-.5z"/></svg>';
+    let colSel = null; // null | { anchorLine, anchorCol, focusLine, focusCol }
+    let preserveColSelNextNotify = false;
+    let lastColClipText = null;
 
     // Document index & viewport virtualization cache
     let cachedValue = null;
@@ -173,11 +188,15 @@
     const FAST_EDIT_CHAR_LIMIT = 1024;
     const FAST_FILE_CHAR_LIMIT = 40000;
 
-    // Live occurrences state
+    // Live occurrences & block match state
     let lastOccKey = '';
     let lastOccValueLen = -1;
     let lastOccByLine = new Map();
     let lastOccurrences = [];
+    let blockMatchIndex = null;
+    let blockMatchIndexVal = null;
+    let blockMatchIndexParaCount = -1;
+    let currentBlockMatch = null;
 
     // Hover inspector state
     let hoverTimer = null;
@@ -212,6 +231,8 @@
     function syncDocumentCache(force) {
       const val = textarea.value;
       if (!force && val === cachedValue) return;
+      const prevLines = cachedLines;
+      const hadCached = cachedValue !== null;
       cachedValue = val;
       cachedLines = val.split('\n');
       const len = cachedLines.length;
@@ -222,12 +243,140 @@
         off += cachedLines[i].length + 1;
       }
       cachedLineStarts = starts;
+      if (hadCached && bookmarks.size > 0 && prevLines.length !== len) {
+        adjustBookmarksForLineDiff(prevLines, cachedLines);
+      } else if (bookmarks.size > 0) {
+        clampBookmarksToLines(len);
+      }
       if (Cobolt && Cobolt.Highlighter && typeof Cobolt.Highlighter.computeExecSqlStates === 'function') {
         cachedExecSqlIn = Cobolt.Highlighter.computeExecSqlStates(cachedLines);
       } else {
         cachedExecSqlIn = new Uint8Array(len);
       }
       lastRenderedLineCount = len;
+    }
+
+    function clampBookmarksToLines(totalLines) {
+      let changed = false;
+      bookmarks.forEach(function (ln) {
+        if (ln < 1 || ln > totalLines) {
+          bookmarks.delete(ln);
+          changed = true;
+        }
+      });
+      if (changed) emitBookmarksChange();
+    }
+
+    function adjustBookmarksForLineDiff(prevLines, nextLines) {
+      const prevLen = prevLines.length;
+      const nextLen = nextLines.length;
+      let prefix = 0;
+      const minLen = Math.min(prevLen, nextLen);
+      while (prefix < minLen && prevLines[prefix] === nextLines[prefix]) prefix++;
+      let suffix = 0;
+      while (
+        suffix < (minLen - prefix) &&
+        prevLines[prevLen - 1 - suffix] === nextLines[nextLen - 1 - suffix]
+      ) {
+        suffix++;
+      }
+      const delta = nextLen - prevLen;
+      const suffixStartOld = prevLen - suffix + 1;
+      const updated = new Set();
+      let changed = false;
+
+      bookmarks.forEach(function (ln) {
+        let nextLn = ln;
+        if (ln <= prefix) {
+          nextLn = ln;
+        } else if (ln >= suffixStartOld) {
+          nextLn = ln + delta;
+        } else {
+          nextLn = Math.min(nextLen, ln);
+        }
+        if (nextLn >= 1 && nextLn <= nextLen) {
+          updated.add(nextLn);
+        }
+        if (nextLn !== ln) changed = true;
+      });
+
+      if (updated.size !== bookmarks.size) changed = true;
+      bookmarks.clear();
+      updated.forEach(function (ln) { bookmarks.add(ln); });
+      if (changed) emitBookmarksChange();
+    }
+
+    function getBookmarks() {
+      return Array.from(bookmarks).sort(function (a, b) { return a - b; });
+    }
+
+    function getBookmarkedLinesData() {
+      syncDocumentCache(false);
+      const list = getBookmarks();
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const ln = list[i];
+        if (ln >= 1 && ln <= cachedLines.length) {
+          out.push({ line: ln, text: cachedLines[ln - 1] });
+        }
+      }
+      return out;
+    }
+
+    function emitBookmarksChange() {
+      emit('editor:bookmarks-change', {
+        lines: getBookmarks(),
+        items: getBookmarkedLinesData()
+      });
+    }
+
+    function toggleBookmark(lineNumber) {
+      syncDocumentCache(false);
+      const target = Math.max(1, Math.min(Number(lineNumber) || activeLineNum || 1, cachedLines.length));
+      let added;
+      if (bookmarks.has(target)) {
+        bookmarks.delete(target);
+        added = false;
+      } else {
+        bookmarks.add(target);
+        added = true;
+      }
+      renderGutterWindow(renderedStartIdx, renderedEndIdx);
+      emitBookmarksChange();
+      return { line: target, added: added, total: bookmarks.size };
+    }
+
+    function clearBookmarks() {
+      if (bookmarks.size === 0) return;
+      bookmarks.clear();
+      renderGutterWindow(renderedStartIdx, renderedEndIdx);
+      emitBookmarksChange();
+    }
+
+    function stepBookmark(delta) {
+      const list = getBookmarks();
+      if (list.length === 0) {
+        return { found: false, total: 0 };
+      }
+      const step = delta < 0 ? -1 : 1;
+      const cur = activeLineNum || 1;
+      let targetIdx = 0;
+      if (step > 0) {
+        targetIdx = list.findIndex(function (ln) { return ln > cur; });
+        if (targetIdx === -1) targetIdx = 0;
+      } else {
+        targetIdx = -1;
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i] < cur) {
+            targetIdx = i;
+            break;
+          }
+        }
+        if (targetIdx === -1) targetIdx = list.length - 1;
+      }
+      const targetLine = list[targetIdx];
+      goToLine(targetLine, 8);
+      return { found: true, line: targetLine, index: targetIdx, total: list.length };
     }
 
     function getLines() {
@@ -301,6 +450,12 @@
       const yOffset = renderedStartIdx * metrics.lineHeight - st;
 
       highlightCode.style.transform = 'translate3d(' + (-sl) + 'px, ' + yOffset + 'px, 0)';
+      if (blockMatchEl) {
+        blockMatchEl.style.transform = 'translate3d(' + (-sl) + 'px, ' + (-st) + 'px, 0)';
+      }
+      if (colSelEl) {
+        colSelEl.style.transform = 'translate3d(' + (-sl) + 'px, ' + (-st) + 'px, 0)';
+      }
       if (occurrencesEl) {
         occurrencesEl.style.transform = 'translate3d(' + (-sl) + 'px, ' + (-st) + 'px, 0)';
       }
@@ -363,10 +518,16 @@
         }
 
         const activeCls = lineNum === activeLineNum ? ' is-active' : '';
+        const bmCls = bookmarks.has(lineNum) ? ' is-bookmarked' : '';
         const occKind = lastOccByLine.get(lineNum);
         const occCls = occKind ? (' gutter-occ-' + occKind) : '';
+        const bmBtn =
+          '<button type="button" class="gutter-bm-btn" data-bm-line="' + lineNum + '" ' +
+          'title="' + (bookmarks.has(lineNum) ? 'Quitar marcador (Ctrl+F2)' : 'Poner marcador (Ctrl+F2)') + '" ' +
+          'aria-label="Marcador en línea ' + lineNum + '">' + BOOKMARK_SVG + '</button>';
         parts[i - startIdx] =
-          '<div class="gutter-line' + activeCls + occCls + '" data-line="' + lineNum + '">' +
+          '<div class="gutter-line' + activeCls + bmCls + occCls + '" data-line="' + lineNum + '">' +
+            bmBtn +
             dotHtml +
             '<span class="gutter-num">' + lineNum + '</span>' +
           '</div>';
@@ -637,8 +798,87 @@
       }
 
       renderGutterWindow(renderedStartIdx, renderedEndIdx);
+      renderBlockMatchWindow();
       renderOccurrencesWindow();
       applyScrollTransforms();
+    }
+
+    function ensureBlockMatchIndex() {
+      syncDocumentCache(false);
+      const paraCount = (analysisResult && Array.isArray(analysisResult.paragraphs)) ? analysisResult.paragraphs.length : -1;
+      if (blockMatchIndex && blockMatchIndexVal === cachedValue && blockMatchIndexParaCount === paraCount) {
+        return blockMatchIndex;
+      }
+      if (Cobolt && Cobolt.BlockMatcher && typeof Cobolt.BlockMatcher.buildIndex === 'function') {
+        blockMatchIndex = Cobolt.BlockMatcher.buildIndex(cachedLines, analysisResult);
+      } else {
+        blockMatchIndex = null;
+      }
+      blockMatchIndexVal = cachedValue;
+      blockMatchIndexParaCount = paraCount;
+      return blockMatchIndex;
+    }
+
+    function renderBlockMatchWindow() {
+      if (!blockMatchEl) return;
+      if (!currentBlockMatch || renderedEndIdx < renderedStartIdx) {
+        blockMatchEl.innerHTML = '';
+        return;
+      }
+      const minLine = renderedStartIdx + 1;
+      const maxLine = renderedEndIdx + 1;
+      const items = [];
+      const addTok = (tok, extraCls) => {
+        if (!tok || tok.line < minLine || tok.line > maxLine) return;
+        const cls = 'block-match-box' + (extraCls ? ' ' + extraCls : '') + (currentBlockMatch.unmatched ? ' block-match-unmatched' : '');
+        items.push(
+          '<div class="' + cls + '" style="left:calc(var(--editor-pad-left) + ' + (tok.col - 1) +
+          ' * var(--col-w, 1ch));top:calc(var(--editor-pad-top) + ' + (tok.line - 1) +
+          ' * var(--editor-line-height));width:calc(' + tok.length +
+          ' * var(--col-w, 1ch));height:var(--editor-line-height)"></div>'
+        );
+      };
+      addTok(currentBlockMatch.open, '');
+      addTok(currentBlockMatch.close, '');
+      if (Array.isArray(currentBlockMatch.mids)) {
+        for (let i = 0; i < currentBlockMatch.mids.length; i++) {
+          addTok(currentBlockMatch.mids[i], 'block-match-mid');
+        }
+      }
+      blockMatchEl.innerHTML = items.join('');
+    }
+
+    function updateBlockMatch() {
+      if (!blockMatchEl) return;
+      const idx = ensureBlockMatchIndex();
+      if (!idx || !Cobolt.BlockMatcher || typeof Cobolt.BlockMatcher.findAtCursor !== 'function') {
+        currentBlockMatch = null;
+        renderBlockMatchWindow();
+        return;
+      }
+      const pos = computeLineAndCol(textarea.selectionStart);
+      currentBlockMatch = Cobolt.BlockMatcher.findAtCursor(idx, pos.line, pos.column);
+      renderBlockMatchWindow();
+    }
+
+    function getBlockMatchAtCursor() {
+      const idx = ensureBlockMatchIndex();
+      if (!idx || !Cobolt.BlockMatcher || typeof Cobolt.BlockMatcher.findAtCursor !== 'function') return null;
+      const pos = computeLineAndCol(textarea.selectionStart);
+      currentBlockMatch = Cobolt.BlockMatcher.findAtCursor(idx, pos.line, pos.column);
+      return currentBlockMatch;
+    }
+
+    function jumpToMatchingBlock() {
+      const match = getBlockMatchAtCursor();
+      if (!match) {
+        return { found: false, unmatched: false };
+      }
+      if (!match.target) {
+        return { found: false, unmatched: true, match: match };
+      }
+      goToLine(match.target.line, match.target.col);
+      return { found: true, target: match.target, match: match };
     }
 
     function renderHighlight() {
@@ -648,6 +888,7 @@
 
     function notifyCursor() {
       const info = getCursorPosition();
+      info.paneId = paneId;
       const prevLine = activeLineNum;
       activeLineNum = info.line;
       if (prevLine !== activeLineNum) {
@@ -658,14 +899,16 @@
       }
       updateActiveLinePosition();
       updateOccurrences(false);
+      updateBlockMatch();
       emit('editor:cursor', info);
     }
 
     function notifyChange() {
       syncDocumentCache(false);
+      blockMatchIndexVal = null;
       renderViewport(true);
       notifyCursor();
-      emit('editor:change', { value: cachedValue, lineCount: cachedLines.length });
+      emit('editor:change', { value: cachedValue, lineCount: cachedLines.length, paneId: paneId });
     }
 
     function pushUndoSnapshot(snap) {
@@ -939,6 +1182,262 @@
       }, 350);
     }
 
+    function getPointLineColRect(clientX, clientY) {
+      syncDocumentCache(false);
+      const rect = textarea.getBoundingClientRect();
+      const relX = clientX - rect.left - metrics.padLeft + textarea.scrollLeft;
+      const relY = clientY - rect.top - metrics.padTop + textarea.scrollTop;
+      const total = Math.max(1, cachedLines.length);
+      const row = Math.max(0, Math.min(Math.floor(relY / (metrics.lineHeight || 21)), total - 1));
+      const rawCol = relX <= 0 ? 0 : Math.round(relX / (metrics.charWidth || 8));
+      const col = Math.max(1, Math.min(rawCol + 1, 161));
+      return {
+        line: row + 1,
+        col: col
+      };
+    }
+
+    function getColumnSelection() {
+      if (!colSel) return null;
+      const startLine = Math.min(colSel.anchorLine, colSel.focusLine);
+      const endLine = Math.max(colSel.anchorLine, colSel.focusLine);
+      const startCol = Math.min(colSel.anchorCol, colSel.focusCol);
+      const endCol = Math.max(colSel.anchorCol, colSel.focusCol);
+      return {
+        startLine: startLine,
+        endLine: endLine,
+        startCol: startCol,
+        endCol: endCol,
+        lineCount: endLine - startLine + 1,
+        colCount: endCol - startCol
+      };
+    }
+
+    function renderColumnSelection() {
+      if (!colSelEl) return;
+      const rect = getColumnSelection();
+      if (!rect) {
+        colSelEl.innerHTML = '';
+        textarea.classList.remove('is-col-mode');
+        emit('editor:column-selection', null);
+        return;
+      }
+
+      textarea.classList.add('is-col-mode');
+      const leftPx = 'calc(var(--editor-pad-left) + ' + (rect.startCol - 1) + ' * var(--col-w, 1ch))';
+      const topPx = 'calc(var(--editor-pad-top) + ' + (rect.startLine - 1) + ' * var(--editor-line-height))';
+      const heightPx = 'calc(' + rect.lineCount + ' * var(--editor-line-height))';
+
+      let html = '';
+      if (rect.colCount > 0) {
+        html +=
+          '<div class="col-sel-rect" style="left:' + leftPx + ';top:' + topPx +
+          ';width:calc(' + rect.colCount + ' * var(--col-w, 1ch));height:' + heightPx + '"></div>';
+      }
+      const caretCol = colSel.focusCol;
+      const caretLeftPx = 'calc(var(--editor-pad-left) + ' + (caretCol - 1) + ' * var(--col-w, 1ch))';
+      html += '<div class="col-sel-caret" style="left:' + caretLeftPx + ';top:' + topPx + ';height:' + heightPx + '"></div>';
+      colSelEl.innerHTML = html;
+      emit('editor:column-selection', rect);
+    }
+
+    function clearColumnSelection() {
+      if (!colSel) return;
+      colSel = null;
+      renderColumnSelection();
+    }
+
+    function extractColumnBlockText() {
+      const rect = getColumnSelection();
+      if (!rect) return '';
+      syncDocumentCache(false);
+      const lines = [];
+      for (let ln = rect.startLine; ln <= rect.endLine; ln++) {
+        const raw = cachedLines[ln - 1] || '';
+        const slice = raw.slice(rect.startCol - 1, rect.endCol - 1);
+        lines.push(slice.padEnd(rect.colCount, ' '));
+      }
+      return lines.join('\n');
+    }
+
+    function applyColumnRectMutator(startLine, endLine, perLineFn, nextAnchorLine, nextFocusLine, nextAnchorCol, nextFocusCol) {
+      syncDocumentCache(false);
+      const total = cachedLines.length;
+      const sLine = Math.max(1, Math.min(startLine, total));
+      const eLine = Math.max(sLine, Math.min(endLine, total));
+      const blockStart = cachedLineStarts[sLine - 1];
+      const lastLineText = cachedLines[eLine - 1] || '';
+      const blockEnd = cachedLineStarts[eLine - 1] + lastLineText.length;
+
+      const updated = new Array(eLine - sLine + 1);
+      for (let ln = sLine; ln <= eLine; ln++) {
+        updated[ln - sLine] = perLineFn(cachedLines[ln - 1] || '', ln - sLine);
+      }
+      const replacement = updated.join('\n');
+      const oldScrollTop = textarea.scrollTop;
+      const oldScrollLeft = textarea.scrollLeft;
+
+      colSel = {
+        anchorLine: Math.max(1, Math.min(nextAnchorLine, total)),
+        focusLine: Math.max(1, Math.min(nextFocusLine, total)),
+        anchorCol: Math.max(1, nextAnchorCol),
+        focusCol: Math.max(1, nextFocusCol)
+      };
+      preserveColSelNextNotify = true;
+      replaceRange(blockStart, blockEnd, replacement, blockStart, blockStart, {
+        forceFast: true,
+        scrollTop: oldScrollTop,
+        scrollLeft: oldScrollLeft
+      });
+      notifyChange();
+      preserveColSelNextNotify = false;
+      renderColumnSelection();
+    }
+
+    function deleteColumnSelection(direction) {
+      const rect = getColumnSelection();
+      if (!rect) return false;
+      const c0 = rect.startCol - 1;
+      const c1 = rect.endCol - 1;
+
+      if (rect.colCount > 0) {
+        applyColumnRectMutator(
+          rect.startLine,
+          rect.endLine,
+          function (line) {
+            if (line.length <= c0) return line;
+            return line.slice(0, c0) + line.slice(c1);
+          },
+          rect.startLine,
+          rect.endLine,
+          rect.startCol,
+          rect.startCol
+        );
+        return true;
+      }
+
+      if (direction === 'backspace') {
+        if (rect.startCol <= 1) return true;
+        const delIdx = rect.startCol - 2;
+        applyColumnRectMutator(
+          rect.startLine,
+          rect.endLine,
+          function (line) {
+            if (line.length <= delIdx) return line;
+            return line.slice(0, delIdx) + line.slice(delIdx + 1);
+          },
+          rect.startLine,
+          rect.endLine,
+          rect.startCol - 1,
+          rect.startCol - 1
+        );
+        return true;
+      }
+
+      // Forward delete at multi-line vertical caret
+      const delIdx = rect.startCol - 1;
+      applyColumnRectMutator(
+        rect.startLine,
+        rect.endLine,
+        function (line) {
+          if (line.length <= delIdx) return line;
+          return line.slice(0, delIdx) + line.slice(delIdx + 1);
+        },
+        rect.startLine,
+        rect.endLine,
+        rect.startCol,
+        rect.startCol
+      );
+      return true;
+    }
+
+    function pasteColumnText(clipText) {
+      const rect = getColumnSelection();
+      if (!rect) return false;
+      const rawText = String(clipText == null ? '' : clipText).replace(/\r\n?/g, '\n');
+      const clipLines = rawText.split('\n');
+      const c0 = rect.startCol - 1;
+      const c1 = rect.endCol - 1;
+
+      if (clipLines.length <= 1) {
+        const piece = clipLines[0] || '';
+        const nextCol = rect.startCol + piece.length;
+        applyColumnRectMutator(
+          rect.startLine,
+          rect.endLine,
+          function (line) {
+            const padded = line.length < c0 ? line + ' '.repeat(c0 - line.length) : line;
+            return padded.slice(0, c0) + piece + padded.slice(c1);
+          },
+          rect.startLine,
+          rect.endLine,
+          nextCol,
+          nextCol
+        );
+        return true;
+      }
+
+      // Multi-line vertical paste starting at rect.startLine
+      syncDocumentCache(false);
+      const needEndLine = Math.max(rect.endLine, rect.startLine + clipLines.length - 1);
+      const total = cachedLines.length;
+      const existingEnd = Math.min(needEndLine, total);
+      const blockStart = cachedLineStarts[rect.startLine - 1];
+      const lastExisting = cachedLines[existingEnd - 1] || '';
+      const blockEnd = cachedLineStarts[existingEnd - 1] + lastExisting.length;
+
+      const updated = [];
+      let maxInsertedLen = 0;
+      for (let i = 0; i < (needEndLine - rect.startLine + 1); i++) {
+        const ln = rect.startLine + i;
+        const orig = ln <= total ? (cachedLines[ln - 1] || '') : '';
+        const piece = i < clipLines.length ? clipLines[i] : '';
+        if (piece.length > maxInsertedLen) maxInsertedLen = piece.length;
+        const padded = orig.length < c0 ? orig + ' '.repeat(c0 - orig.length) : orig;
+        updated.push(padded.slice(0, c0) + piece + padded.slice(c1));
+      }
+
+      const replacement = updated.join('\n');
+      const oldScrollTop = textarea.scrollTop;
+      const oldScrollLeft = textarea.scrollLeft;
+      const nextCol = rect.startCol + maxInsertedLen;
+
+      colSel = {
+        anchorLine: rect.startLine,
+        focusLine: needEndLine,
+        anchorCol: nextCol,
+        focusCol: nextCol
+      };
+      preserveColSelNextNotify = true;
+      replaceRange(blockStart, blockEnd, replacement, blockStart, blockStart, {
+        forceFast: true,
+        scrollTop: oldScrollTop,
+        scrollLeft: oldScrollLeft
+      });
+      notifyChange();
+      preserveColSelNextNotify = false;
+      renderColumnSelection();
+      return true;
+    }
+
+    function copyColumnSelection() {
+      const block = extractColumnBlockText();
+      if (!block) return '';
+      lastColClipText = block;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(block).catch(function () {});
+      }
+      return block;
+    }
+
+    function cutColumnSelection() {
+      const block = copyColumnSelection();
+      if (getColumnSelection()) {
+        deleteColumnSelection('delete');
+      }
+      return block;
+    }
+
     function getPointLineCol(clientX, clientY) {
       syncDocumentCache(false);
       const rect = textarea.getBoundingClientRect();
@@ -967,6 +1466,24 @@
       }
 
       syncDocumentCache(false);
+      if (colSel) {
+        const colRect = getColumnSelection();
+        const pt = getPointLineColRect(e.clientX, e.clientY);
+        const wordRange = getWordRangeAtOffset(cachedValue, getOffsetForLineCol(pt.line, pt.column));
+        emit('editor:contextmenu', {
+          x: e.clientX,
+          y: e.clientY,
+          line: colRect.startLine,
+          column: colRect.startCol,
+          symbol: null,
+          word: wordRange ? wordRange.word : '',
+          hasSelection: colRect.colCount > 0 || colRect.lineCount > 1,
+          selectedText: extractColumnBlockText(),
+          columnSelection: colRect
+        });
+        return;
+      }
+
       const pt = getPointLineCol(e.clientX, e.clientY);
       const curStart = textarea.selectionStart;
       const curEnd = textarea.selectionEnd;
@@ -991,12 +1508,14 @@
       emit('editor:contextmenu', {
         x: e.clientX,
         y: e.clientY,
+        paneId: paneId,
         line: pt.line,
         column: pt.column,
         symbol: symbol,
         word: wordRange ? wordRange.word : '',
         hasSelection: hasSelection,
-        selectedText: selectedText
+        selectedText: selectedText,
+        blockMatch: getBlockMatchAtCursor()
       });
     }
 
@@ -1010,7 +1529,62 @@
         Cobolt.UI.Overlays.closeContextMenu();
       }
 
-      if (e.altKey || e.ctrlKey || e.metaKey) {
+      if (e.button === 0 && e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        textarea.focus();
+        const anchorPt = getPointLineColRect(e.clientX, e.clientY);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let didDrag = false;
+
+        const onWinMove = function (ev) {
+          if (!didDrag && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - startY) < 3) {
+            return;
+          }
+          didDrag = true;
+          const focusPt = getPointLineColRect(ev.clientX, ev.clientY);
+          colSel = {
+            anchorLine: anchorPt.line,
+            anchorCol: anchorPt.col,
+            focusLine: focusPt.line,
+            focusCol: focusPt.col
+          };
+          renderColumnSelection();
+        };
+
+        const onWinUp = function (ev) {
+          window.removeEventListener('mousemove', onWinMove);
+          window.removeEventListener('mouseup', onWinUp);
+          if (didDrag) return;
+
+          clearColumnSelection();
+          const hit = getWordAtClientPoint(ev.clientX, ev.clientY);
+          if (hit) {
+            const variable = lookupVariable(hit.word);
+            if (variable) {
+              popoverVisibleByHover = false;
+              emit('editor:inspect-variable', {
+                variable: variable,
+                x: ev.clientX,
+                y: ev.clientY,
+                trigger: 'click'
+              });
+              return;
+            }
+          }
+          const clickPt = getPointLineCol(ev.clientX, ev.clientY);
+          textarea.setSelectionRange(clickPt.offset, clickPt.offset);
+          notifyCursor();
+        };
+
+        window.addEventListener('mousemove', onWinMove);
+        window.addEventListener('mouseup', onWinUp);
+        return;
+      }
+
+      clearColumnSelection();
+
+      if (e.ctrlKey || e.metaKey) {
         const hit = getWordAtClientPoint(e.clientX, e.clientY);
         if (hit) {
           const variable = lookupVariable(hit.word);
@@ -1168,6 +1742,24 @@
         }
       }
 
+      // Column Mode keyboard extension (Alt+Shift+Arrows)
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        syncDocumentCache(false);
+        if (!colSel) {
+          const pos = computeLineAndCol(textarea.selectionStart);
+          colSel = { anchorLine: pos.line, anchorCol: pos.column, focusLine: pos.line, focusCol: pos.column };
+        }
+        if (e.key === 'ArrowUp') colSel.focusLine = Math.max(1, colSel.focusLine - 1);
+        else if (e.key === 'ArrowDown') colSel.focusLine = Math.min(cachedLines.length, colSel.focusLine + 1);
+        else if (e.key === 'ArrowLeft') colSel.focusCol = Math.max(1, colSel.focusCol - 1);
+        else if (e.key === 'ArrowRight') colSel.focusCol = Math.min(161, colSel.focusCol + 1);
+        scrollLineIntoView(colSel.focusLine, false);
+        renderColumnSelection();
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const keyLower = (e.key || '').toLowerCase();
         if (keyLower === 'z' && !e.shiftKey) {
@@ -1179,6 +1771,39 @@
           if (performRedo()) {
             e.preventDefault();
             return;
+          }
+        }
+      }
+
+      // Active Column Mode editing & navigation keys
+      if (colSel) {
+        if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          clearColumnSelection();
+          return;
+        }
+        if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          deleteColumnSelection('backspace');
+          return;
+        }
+        if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          deleteColumnSelection('delete');
+          return;
+        }
+        if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          pasteColumnText(e.key);
+          return;
+        }
+        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' ||
+          e.key === 'Home' || e.key === 'End' || e.key === 'Enter' || e.key === 'Tab') && !e.altKey) {
+          const curRect = getColumnSelection();
+          clearColumnSelection();
+          if (curRect) {
+            const off = getOffsetForLineCol(curRect.startLine, curRect.startCol);
+            textarea.setSelectionRange(off, off);
           }
         }
       }
@@ -1205,7 +1830,43 @@
         return;
       }
 
-      if (e.key === 'F2' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Bookmarks: Ctrl+F2 toggle, F2 next, Shift+F2 prev; Smart Rename: F4
+      if (e.key === 'F2' && !e.altKey) {
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+          if (!e.shiftKey) {
+            const res = toggleBookmark();
+            if (Cobolt.UI && Cobolt.UI.Toast) {
+              Cobolt.UI.Toast.show(
+                res.added ? ('Marcador añadido en línea ' + res.line) : ('Marcador quitado de línea ' + res.line),
+                'info'
+              );
+            }
+          }
+          return;
+        }
+        const res = stepBookmark(e.shiftKey ? -1 : 1);
+        if (!res.found && Cobolt.UI && Cobolt.UI.Toast) {
+          Cobolt.UI.Toast.show('No hay marcadores en el archivo (Ctrl+F2 para añadir).', 'info');
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 'm') {
+        e.preventDefault();
+        const res = jumpToMatchingBlock();
+        if (!res.found && Cobolt.UI && Cobolt.UI.Toast) {
+          Cobolt.UI.Toast.show(
+            res.unmatched
+              ? 'Bloque o paréntesis sin cierre emparejado.'
+              : 'Sitúa el cursor sobre IF/END-IF, EVALUATE, PERFORM, EXEC SQL o ( ).',
+            'info'
+          );
+        }
+        return;
+      }
+
+      if (e.key === 'F4' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         emit('editor:request-rename', { symbol: getSymbolAtCursor() });
         return;
@@ -1227,6 +1888,7 @@
     function setValue(text, setOpts) {
       const normalized = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
       const silent = Boolean(setOpts && setOpts.silent);
+      const keepBookmarks = Boolean(setOpts && setOpts.keepBookmarks);
       textarea.value = normalized;
       textarea.setSelectionRange(0, 0);
       textarea.scrollTop = 0;
@@ -1238,6 +1900,11 @@
       redoStack.length = 0;
       renderedStartIdx = 0;
       renderedEndIdx = -1;
+      clearColumnSelection();
+      if (!keepBookmarks) {
+        bookmarks.clear();
+        emitBookmarksChange();
+      }
 
       syncDocumentCache(true);
       renderViewport(true);
@@ -1246,9 +1913,36 @@
       if (!silent) {
         emit('editor:change', {
           value: cachedValue,
-          lineCount: cachedLines.length
+          lineCount: cachedLines.length,
+          paneId: paneId
         });
       }
+    }
+
+    function syncExternalValue(text) {
+      const normalized = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+      if (normalized === textarea.value) return false;
+      const oldSelStart = Math.min(textarea.selectionStart, normalized.length);
+      const oldSelEnd = Math.min(textarea.selectionEnd, normalized.length);
+      const oldScrollTop = textarea.scrollTop;
+      const oldScrollLeft = textarea.scrollLeft;
+
+      suppressInputEvent = true;
+      try {
+        textarea.value = normalized;
+        textarea.setSelectionRange(oldSelStart, oldSelEnd);
+        textarea.scrollTop = oldScrollTop;
+        textarea.scrollLeft = oldScrollLeft;
+      } finally {
+        suppressInputEvent = false;
+      }
+
+      blockMatchIndexVal = null;
+      syncDocumentCache(true);
+      renderViewport(true);
+      updateOccurrences(true);
+      updateBlockMatch();
+      return true;
     }
 
     function setDiagnostics(diagnostics) {
@@ -1268,7 +1962,9 @@
 
     function setAnalysis(result) {
       analysisResult = result || null;
+      blockMatchIndexParaCount = -1;
       updateOccurrences(true);
+      updateBlockMatch();
     }
 
     function applyFullEdit(newText) {
@@ -1380,9 +2076,39 @@
       return new RegExp(escaped, flags);
     }
 
+    function expandRegexReplacement(rawRep, isRegex) {
+      const rep = rawRep == null ? '' : String(rawRep);
+      if (!isRegex) return rep;
+      return rep.replace(/\\([\\ntr])/g, function (_, ch) {
+        if (ch === 'n') return '\n';
+        if (ch === 't') return '\t';
+        if (ch === 'r') return '\r';
+        return '\\';
+      });
+    }
+
+    function isMatchInsideBounds(mStart, mEnd, line, col, bounds) {
+      if (!bounds) return true;
+      if (bounds.type === 'linear') {
+        return mStart >= bounds.start && mEnd <= bounds.end;
+      }
+      if (bounds.type === 'column') {
+        if (bounds.endCol <= bounds.startCol) return false;
+        if (line < bounds.startLine || line > bounds.endLine) return false;
+        const mLen = mEnd - mStart;
+        return col >= bounds.startCol && (col + mLen) <= bounds.endCol;
+      }
+      return true;
+    }
+
+    function getLastFindError() {
+      return lastFindError;
+    }
+
     function findMatches(query, searchOpts) {
       lastFindQuery = query || '';
       lastFindOpts = searchOpts || {};
+      lastFindError = null;
       matches = [];
       currentMatchIndex = -1;
 
@@ -1394,10 +2120,15 @@
       try {
         rx = buildSearchRegex(lastFindQuery, lastFindOpts);
       } catch (err) {
+        lastFindError = err && err.message ? err.message : 'Expresión regular inválida';
         return matches;
       }
 
       const val = textarea.value;
+      const bounds = (lastFindOpts.inSelection && lastFindOpts.selectionBounds)
+        ? lastFindOpts.selectionBounds
+        : null;
+
       // Precompute line start offsets for O(log N) line/col lookup
       const lineStarts = [0];
       for (let i = 0; i < val.length; i++) {
@@ -1427,17 +2158,54 @@
           if (rx.lastIndex > val.length) break;
           continue;
         }
-        const lc = offsetToLineCol(m.index);
-        matches.push({
-          start: m.index,
-          end: m.index + m[0].length,
-          line: lc.line,
-          col: lc.col
-        });
-        if (matches.length >= MAX_MATCHES) break;
+        const mStart = m.index;
+        const mEnd = m.index + m[0].length;
+        const lc = offsetToLineCol(mStart);
+        if (isMatchInsideBounds(mStart, mEnd, lc.line, lc.col, bounds)) {
+          matches.push({
+            start: mStart,
+            end: mEnd,
+            line: lc.line,
+            col: lc.col
+          });
+          if (matches.length >= MAX_MATCHES) break;
+        }
       }
 
       return matches.slice();
+    }
+
+    function getMatchedLines(query, searchOpts) {
+      const q = query != null ? query : lastFindQuery;
+      const o = searchOpts || lastFindOpts;
+      const list = findMatches(q, o);
+      syncDocumentCache(false);
+      const byLine = new Map();
+      const order = [];
+
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        let entry = byLine.get(m.line);
+        if (!entry) {
+          entry = {
+            line: m.line,
+            firstCol: m.col,
+            text: cachedLines[m.line - 1] || '',
+            ranges: []
+          };
+          byLine.set(m.line, entry);
+          order.push(entry);
+        }
+        entry.ranges.push({
+          startCol: m.col,
+          endCol: m.col + (m.end - m.start)
+        });
+      }
+      return {
+        totalMatches: list.length,
+        lines: order,
+        error: lastFindError
+      };
     }
 
     function selectMatch(index) {
@@ -1457,17 +2225,32 @@
       return target;
     }
 
-    function replaceCurrent(replacement) {
-      const rep = replacement == null ? '' : String(replacement);
+    function replaceCurrent(replacement, searchOpts) {
+      const o = searchOpts || lastFindOpts || {};
+      const repRaw = expandRegexReplacement(replacement, Boolean(o.regex));
       if (currentMatchIndex < 0 || currentMatchIndex >= matches.length) {
         if (matches.length === 0) return false;
         currentMatchIndex = 0;
       }
       const target = matches[currentMatchIndex];
       const nextIdx = currentMatchIndex;
+      const val = textarea.value;
+      let rep = repRaw;
+      if (o.regex && lastFindQuery) {
+        try {
+          const singleRx = new RegExp(lastFindQuery, o.caseSensitive ? '' : 'i');
+          rep = val.slice(target.start, target.end).replace(singleRx, repRaw);
+        } catch (_) {}
+      }
 
       replaceRange(target.start, target.end, rep, target.start, target.start + rep.length);
       notifyChange();
+
+      // Adjust captured linear selection bounds if active
+      if (o.inSelection && o.selectionBounds && o.selectionBounds.type === 'linear') {
+        const delta = rep.length - (target.end - target.start);
+        o.selectionBounds.end = Math.max(o.selectionBounds.start, o.selectionBounds.end + delta);
+      }
 
       // Re-index matches so subsequent Find/Replace stays accurate
       if (lastFindQuery) {
@@ -1481,26 +2264,44 @@
 
     function replaceAll(query, replacement, searchOpts) {
       const q = query != null ? query : lastFindQuery;
-      const o = searchOpts || lastFindOpts;
-      const rep = replacement == null ? '' : String(replacement);
+      const o = searchOpts || lastFindOpts || {};
+      const repRaw = expandRegexReplacement(replacement, Boolean(o.regex));
       if (!q) return 0;
 
       const found = findMatches(q, o);
       if (found.length === 0) return 0;
 
-      let rx;
-      try {
-        rx = buildSearchRegex(q, o);
-      } catch (err) {
-        return 0;
+      let singleRx = null;
+      if (o.regex) {
+        try {
+          singleRx = new RegExp(q, o.caseSensitive ? '' : 'i');
+        } catch (err) {
+          return 0;
+        }
       }
 
       const val = textarea.value;
       const oldScrollTop = textarea.scrollTop;
       const oldScrollLeft = textarea.scrollLeft;
-      const replaced = o.regex
-        ? val.replace(rx, rep)
-        : val.replace(rx, function () { return rep; });
+      const out = [];
+      let cursor = 0;
+
+      for (let i = 0; i < found.length; i++) {
+        const m = found[i];
+        if (m.start < cursor) continue;
+        out.push(val.slice(cursor, m.start));
+        const piece = val.slice(m.start, m.end);
+        const rep = singleRx ? piece.replace(singleRx, repRaw) : repRaw;
+        out.push(rep);
+        cursor = m.end;
+      }
+      out.push(val.slice(cursor));
+      const replaced = out.join('');
+
+      if (o.inSelection && o.selectionBounds && o.selectionBounds.type === 'linear') {
+        const deltaLen = replaced.length - val.length;
+        o.selectionBounds.end = Math.max(o.selectionBounds.start, o.selectionBounds.end + deltaLen);
+      }
 
       replaceRange(0, val.length, replaced, 0, 0, {
         forceFast: true,
@@ -1647,6 +2448,39 @@
 
     textarea.addEventListener('contextmenu', handleContextMenu);
 
+    textarea.addEventListener('copy', function (e) {
+      if (!colSel) return;
+      const block = extractColumnBlockText();
+      lastColClipText = block;
+      if (e.clipboardData) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', block);
+      }
+    });
+
+    textarea.addEventListener('cut', function (e) {
+      if (!colSel) return;
+      const block = extractColumnBlockText();
+      lastColClipText = block;
+      if (e.clipboardData) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', block);
+      }
+      deleteColumnSelection('delete');
+    });
+
+    textarea.addEventListener('paste', function (e) {
+      if (!colSel) return;
+      const clipText = e.clipboardData ? e.clipboardData.getData('text/plain') : lastColClipText;
+      if (typeof clipText === 'string') {
+        e.preventDefault();
+        pasteColumnText(clipText);
+      }
+    });
+
+    textarea.addEventListener('focus', function () {
+      emit('editor:focus', { paneId: paneId });
+    });
     textarea.addEventListener('keydown', handleKeyDown);
     textarea.addEventListener('keyup', notifyCursor);
     textarea.addEventListener('click', notifyCursor);
@@ -1659,8 +2493,17 @@
       lastHoverKey = '';
     });
 
-    // Gutter click delegation (line jump or diagnostic dot click)
+    // Gutter click delegation (bookmark ribbon, diagnostic dot, or line jump)
     gutterInner.addEventListener('click', function (e) {
+      const bmBtn = e.target.closest('[data-bm-line]');
+      if (bmBtn) {
+        const line = parseInt(bmBtn.getAttribute('data-bm-line'), 10);
+        if (!isNaN(line)) {
+          toggleBookmark(line);
+        }
+        return;
+      }
+
       const diagBtn = e.target.closest('[data-diag-line]');
       if (diagBtn) {
         const line = parseInt(diagBtn.getAttribute('data-diag-line'), 10);
@@ -1713,18 +2556,35 @@
     return {
       getValue: getValue,
       setValue: setValue,
+      syncExternalValue: syncExternalValue,
+      getPaneId: function () { return paneId; },
+      getBlockMatchAtCursor: getBlockMatchAtCursor,
+      jumpToMatchingBlock: jumpToMatchingBlock,
       setDiagnostics: setDiagnostics,
       setAnalysis: setAnalysis,
       goToLine: goToLine,
       toggleComment: toggleComment,
       indentLines: indentLines,
       findMatches: findMatches,
+      getMatchedLines: getMatchedLines,
+      getLastFindError: getLastFindError,
       selectMatch: selectMatch,
       replaceCurrent: replaceCurrent,
       replaceAll: replaceAll,
       getCursorPosition: getCursorPosition,
       getSelectionOffsets: getSelectionOffsets,
       getSelectedLineRange: getSelectedLineRange,
+      getColumnSelection: getColumnSelection,
+      clearColumnSelection: clearColumnSelection,
+      copyColumnSelection: copyColumnSelection,
+      cutColumnSelection: cutColumnSelection,
+      pasteColumnText: pasteColumnText,
+      deleteColumnSelection: deleteColumnSelection,
+      toggleBookmark: toggleBookmark,
+      getBookmarks: getBookmarks,
+      getBookmarkedLinesData: getBookmarkedLinesData,
+      clearBookmarks: clearBookmarks,
+      stepBookmark: stepBookmark,
       getCaretClientRect: getCaretClientRect,
       getSymbolAtCursor: getSymbolAtCursor,
       jumpToNextOccurrence: jumpToNextOccurrence,

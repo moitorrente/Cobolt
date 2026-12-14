@@ -730,7 +730,7 @@
         }
         if (bufKind === 'COPY') {
           bufText += ' ' + trimmed;
-          if (/\.\s*$/.test(clean.trim())) flushBuffer();
+          if (/\.\s*$/.test(clean.trim()) || bufText.length > 4000) flushBuffer();
           continue;
         }
 
@@ -765,7 +765,7 @@
         // Continuation of FD or DATA_ITEM across lines
         if (bufKind === 'FD' || bufKind === 'DATA_ITEM') {
           bufText += ' ' + trimmed;
-          if (/\.\s*$/.test(clean.trim())) flushBuffer();
+          if (/\.\s*$/.test(clean.trim()) || bufText.length > 4000) flushBuffer();
           continue;
         }
       }

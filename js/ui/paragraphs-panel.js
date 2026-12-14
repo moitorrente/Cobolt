@@ -466,7 +466,7 @@
             '</div>' +
             '<div style="display:flex;align-items:center;gap:4px">' +
               (p.name !== '(INICIO-PROCEDURE)'
-                ? '<button type="button" class="mini-btn" data-para-rename="' + esc(p.name) + '" title="Renombrar párrafo (F2)">Renombrar</button>'
+                ? '<button type="button" class="mini-btn" data-para-rename="' + esc(p.name) + '" title="Renombrar párrafo (F4)">Renombrar</button>'
                 : '') +
               '<button type="button" class="mini-btn" data-impact-close title="Cerrar impacto">✕</button>' +
             '</div>' +

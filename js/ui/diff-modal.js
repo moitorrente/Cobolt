@@ -92,7 +92,7 @@
   function myersMiddle(a, b, aOff, bOff) {
     const N = a.length;
     const M = b.length;
-    const MAX_D = 1500;
+    const MAX_D = 400;
     const max = Math.min(N + M, MAX_D);
     const offset = max;
     const vLen = 2 * max + 1;
@@ -100,32 +100,7 @@
     const trace = [];
     let foundD = -1;
 
-    for (let d = 0; d <= max; d++) {
-      trace.push(v.slice());
-      for (let k = -d; k <= d; k += 2) {
-        const ki = k + offset;
-        let x;
-        if (k === -d || (k !== d && v[ki - 1] < v[ki + 1])) {
-          x = v[ki + 1];
-        } else {
-          x = v[ki - 1] + 1;
-        }
-        let y = x - k;
-        while (x < N && y < M && a[x] === b[y]) {
-          x++;
-          y++;
-        }
-        v[ki] = x;
-        if (x >= N && y >= M) {
-          foundD = d;
-          break;
-        }
-      }
-      if (foundD !== -1) break;
-    }
-
-    // Fallback for huge unrelated files exceeding MAX_D edits
-    if (foundD === -1) {
+    const buildLinearFallback = () => {
       const fallback = [];
       const minMid = Math.min(N, M);
       for (let i = 0; i < minMid; i++) {
@@ -143,6 +118,35 @@
         fallback.push({ type: 'add', li: -1, ri: bOff + j });
       }
       return fallback;
+    };
+
+    for (let d = 0; d <= max; d++) {
+      trace.push(v.slice());
+      for (let k = -d; k <= d; k += 2) {
+        const ki = k + offset;
+        let x;
+        if (k === -d || (k !== d && v[ki - 1] < v[ki + 1])) {
+          x = v[ki + 1];
+        } else {
+          x = v[ki - 1] + 1;
+        }
+        let y = x - k;
+        while (x < N && y < M && a[x] === b[y]) {
+          x++;
+          y++;
+        }
+        v[ki] = x;
+        if (x === N && y === M) {
+          foundD = d;
+          break;
+        }
+      }
+      if (foundD !== -1) break;
+    }
+
+    // Fallback for huge unrelated files exceeding MAX_D edits
+    if (foundD === -1) {
+      return buildLinearFallback();
     }
 
     // Backtrack Myers trace
@@ -161,13 +165,25 @@
         }
         break;
       }
-      if (k === -d || (k !== d && snap[k - 1 + offset] < snap[k + 1 + offset])) {
+      const kMinus = k - 1 + offset;
+      const kPlus = k + 1 + offset;
+      if (kMinus < 0 || kMinus >= vLen || kPlus < 0 || kPlus >= vLen) {
+        return buildLinearFallback();
+      }
+      if (k === -d || (k !== d && snap[kMinus] < snap[kPlus])) {
         prevK = k + 1;
       } else {
         prevK = k - 1;
       }
-      const prevX = snap[prevK + offset];
+      const prevIdx = prevK + offset;
+      if (prevIdx < 0 || prevIdx >= vLen) {
+        return buildLinearFallback();
+      }
+      const prevX = snap[prevIdx];
       const prevY = prevX - prevK;
+      if (prevX === undefined || prevX < 0 || prevY < 0 || prevX > N || prevY > M) {
+        return buildLinearFallback();
+      }
 
       while (x > prevX && y > prevY) {
         x--;
@@ -436,6 +452,8 @@
     });
   }
 
+  const DEFAULT_ROW_LIMIT = 600;
+
   Cobolt.UI.DiffModal = {
     _modalEl: null,
     _fileInputEl: null,
@@ -443,8 +461,12 @@
     _open: false,
     _bound: false,
     _state: {
-      sourceMode: 'baseline', // 'baseline' | 'file'
+      mode: 'current',        // 'current' | 'two-files'
+      currentBase: 'baseline',// 'baseline' | 'file' (used when mode === 'current')
       externalFile: null,     // { name, text }
+      fileA: null,            // { name, text }
+      fileB: null,            // { name, text }
+      pickTarget: 'ext',      // 'ext' | 'a' | 'b'
       swapped: false,
       viewMode: 'split',      // 'split' | 'unified'
       onlyChanges: true,
@@ -452,6 +474,7 @@
       ignoreWhitespace: false,
       activeHunkIdx: 0,
       expandedGaps: new Set(),
+      rowRenderLimit: DEFAULT_ROW_LIMIT,
       diffData: null,
       leftLabel: '',
       rightLabel: ''
@@ -471,10 +494,21 @@
 
     open(mode) {
       if (!this._modalEl) return;
-      if (mode === 'file' && !this._state.externalFile && this._fileInputEl) {
-        this._fileInputEl.click();
-      } else if (mode === 'baseline' || mode === 'file') {
-        this._state.sourceMode = mode;
+      if (mode === 'two-files') {
+        this._state.mode = 'two-files';
+        this._state.swapped = false;
+      } else if (mode === 'file') {
+        this._state.mode = 'current';
+        this._state.currentBase = 'file';
+        this._state.swapped = false;
+        if (!this._state.externalFile) this._pickFileFor('ext');
+      } else if (mode === 'baseline') {
+        this._state.mode = 'current';
+        this._state.currentBase = 'baseline';
+        this._state.swapped = false;
+      } else if (mode === 'current') {
+        this._state.mode = 'current';
+        this._state.swapped = false;
       }
       this._open = true;
       this._state.activeHunkIdx = 0;
@@ -492,16 +526,63 @@
       }
     },
 
-    compareWithFile(file) {
+    _readTextFile(file, callback) {
       if (!file) return;
+      if (typeof file.size === 'number' && file.size > 5 * 1024 * 1024) {
+        if (Cobolt.UI.Toast) Cobolt.UI.Toast.show('Archivo demasiado grande (> 5 MB) para comparar.', 'error');
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () => {
         const text = typeof reader.result === 'string' ? reader.result : '';
-        this._state.externalFile = {
-          name: file.name || 'EXTERNO.cbl',
+        if (text.slice(0, 4096).indexOf('\0') !== -1) {
+          if (Cobolt.UI.Toast) Cobolt.UI.Toast.show('No se puede comparar un archivo binario.', 'error');
+          return;
+        }
+        callback({
+          name: file.name || 'ARCHIVO.cbl',
           text: text.replace(/\r\n?/g, '\n')
-        };
-        this._state.sourceMode = 'file';
+        });
+      };
+      reader.onerror = () => {
+        if (Cobolt.UI.Toast) Cobolt.UI.Toast.show('No se pudo leer el archivo para comparar.', 'error');
+      };
+      reader.readAsText(file, 'utf-8');
+    },
+
+    _pickFileFor(target) {
+      this._state.pickTarget = target || 'ext';
+      if (this._fileInputEl) {
+        this._fileInputEl.click();
+      }
+    },
+
+    compareWithFile(file) {
+      if (!file) return;
+      this._readTextFile(file, (loaded) => {
+        this._state.externalFile = loaded;
+        this._state.mode = 'current';
+        this._state.currentBase = 'file';
+        this._state.swapped = false;
+        this._state.expandedGaps = new Set();
+        this._state.activeHunkIdx = 0;
+        if (!this._open) {
+          this._open = true;
+          if (this._modalEl) this._modalEl.hidden = false;
+        }
+        this._recomputeAndRender();
+      });
+    },
+
+    compareTwoFiles(file1, file2) {
+      if (!file1 || !file2) return;
+      let loadedA = null;
+      let loadedB = null;
+      const finish = () => {
+        if (!loadedA || !loadedB) return;
+        this._state.fileA = loadedA;
+        this._state.fileB = loadedB;
+        this._state.mode = 'two-files';
         this._state.swapped = false;
         this._state.expandedGaps = new Set();
         this._state.activeHunkIdx = 0;
@@ -511,7 +592,24 @@
         }
         this._recomputeAndRender();
       };
-      reader.readAsText(file, 'utf-8');
+      this._readTextFile(file1, (res) => { loadedA = res; finish(); });
+      this._readTextFile(file2, (res) => { loadedB = res; finish(); });
+    },
+
+    _loadSlotFile(slot, file) {
+      if (!file) return;
+      this._readTextFile(file, (loaded) => {
+        if (slot === 'a') this._state.fileA = loaded;
+        else this._state.fileB = loaded;
+        this._state.mode = 'two-files';
+        this._state.expandedGaps = new Set();
+        this._state.activeHunkIdx = 0;
+        if (!this._open) {
+          this._open = true;
+          if (this._modalEl) this._modalEl.hidden = false;
+        }
+        this._recomputeAndRender();
+      });
     },
 
     _bindEvents() {
@@ -520,8 +618,17 @@
 
       if (this._fileInputEl) {
         this._fileInputEl.addEventListener('change', (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (file) this.compareWithFile(file);
+          const files = e.target.files ? Array.from(e.target.files) : [];
+          if (files.length >= 2) {
+            this.compareTwoFiles(files[0], files[1]);
+          } else if (files.length === 1) {
+            const tgt = this._state.pickTarget;
+            if (tgt === 'a' || tgt === 'b') {
+              this._loadSlotFile(tgt, files[0]);
+            } else {
+              this.compareWithFile(files[0]);
+            }
+          }
           e.target.value = '';
         });
       }
@@ -534,27 +641,47 @@
           return;
         }
 
-        const srcBtn = e.target.closest('[data-diff-source]');
-        if (srcBtn) {
-          const src = srcBtn.getAttribute('data-diff-source');
-          if (src === 'file') {
-            if (!this._state.externalFile && this._fileInputEl) {
-              this._fileInputEl.click();
+        const modeBtn = e.target.closest('[data-diff-mode]');
+        if (modeBtn) {
+          const nextMode = modeBtn.getAttribute('data-diff-mode') === 'two-files' ? 'two-files' : 'current';
+          if (this._state.mode !== nextMode) {
+            this._state.mode = nextMode;
+            this._state.swapped = false;
+            this._state.activeHunkIdx = 0;
+            this._state.expandedGaps = new Set();
+            this._recomputeAndRender();
+          }
+          return;
+        }
+
+        const baseBtn = e.target.closest('[data-diff-base]');
+        if (baseBtn) {
+          const base = baseBtn.getAttribute('data-diff-base');
+          this._state.mode = 'current';
+          if (base === 'file') {
+            if (!this._state.externalFile) {
+              this._pickFileFor('ext');
               return;
             }
-            this._state.sourceMode = 'file';
+            this._state.currentBase = 'file';
           } else {
-            this._state.sourceMode = 'baseline';
-            this._state.swapped = false;
+            this._state.currentBase = 'baseline';
           }
+          this._state.swapped = false;
           this._state.activeHunkIdx = 0;
           this._state.expandedGaps = new Set();
           this._recomputeAndRender();
           return;
         }
 
+        const slotBtn = e.target.closest('[data-diff-pick-slot]');
+        if (slotBtn) {
+          this._pickFileFor(slotBtn.getAttribute('data-diff-pick-slot') || 'a');
+          return;
+        }
+
         if (e.target.closest('[data-diff-pick-file]')) {
-          if (this._fileInputEl) this._fileInputEl.click();
+          this._pickFileFor('ext');
           return;
         }
 
@@ -612,6 +739,12 @@
           return;
         }
 
+        if (e.target.closest('[data-diff-more-rows]')) {
+          this._state.rowRenderLimit = (this._state.rowRenderLimit || DEFAULT_ROW_LIMIT) + DEFAULT_ROW_LIMIT;
+          this._renderModal();
+          return;
+        }
+
         const jumpRow = e.target.closest('[data-diff-editor-line]');
         if (jumpRow) {
           const ln = parseInt(jumpRow.getAttribute('data-diff-editor-line'), 10);
@@ -625,16 +758,49 @@
       this._modalEl.addEventListener('dragover', (e) => {
         if (!this._open) return;
         e.preventDefault();
+        const dropCard = e.target.closest('[data-diff-drop]');
+        this._modalEl.querySelectorAll('[data-diff-drop].is-dragover').forEach((el) => {
+          if (el !== dropCard) el.classList.remove('is-dragover');
+        });
+        if (dropCard) dropCard.classList.add('is-dragover');
+      });
+
+      this._modalEl.addEventListener('dragleave', (e) => {
+        const dropCard = e.target.closest('[data-diff-drop]');
+        if (dropCard && !dropCard.contains(e.relatedTarget)) {
+          dropCard.classList.remove('is-dragover');
+        }
       });
 
       this._modalEl.addEventListener('drop', (e) => {
         if (!this._open) return;
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file) {
-          e.preventDefault();
-          e.stopPropagation();
-          this.compareWithFile(file);
+        this._modalEl.querySelectorAll('[data-diff-drop].is-dragover').forEach((el) => {
+          el.classList.remove('is-dragover');
+        });
+        const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+        if (!files.length) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (files.length >= 2) {
+          this.compareTwoFiles(files[0], files[1]);
+          return;
         }
+
+        const dropCard = e.target.closest('[data-diff-drop]');
+        if (dropCard) {
+          this._loadSlotFile(dropCard.getAttribute('data-diff-drop') || 'a', files[0]);
+          return;
+        }
+
+        if (this._state.mode === 'two-files') {
+          const targetSlot = !this._state.fileA ? 'a' : 'b';
+          this._loadSlotFile(targetSlot, files[0]);
+          return;
+        }
+
+        this.compareWithFile(files[0]);
       });
     },
 
@@ -677,13 +843,43 @@
 
     _recomputeAndRender() {
       const s = this._state;
+      s.rowRenderLimit = DEFAULT_ROW_LIMIT;
+
+      if (s.mode === 'two-files') {
+        if (!s.fileA || !s.fileB) {
+          s.diffData = null;
+          s.leftLabel = s.fileA ? s.fileA.name : 'Archivo A';
+          s.rightLabel = s.fileB ? s.fileB.name : 'Archivo B';
+          this._renderModal();
+          return;
+        }
+
+        const leftText = s.swapped ? s.fileB.text : s.fileA.text;
+        const rightText = s.swapped ? s.fileA.text : s.fileB.text;
+        s.leftLabel = s.swapped ? s.fileB.name : s.fileA.name;
+        s.rightLabel = s.swapped ? s.fileA.name : s.fileB.name;
+
+        const leftLines = splitLines(leftText);
+        const rightLines = splitLines(rightText);
+        const ops = computeLineOps(leftLines, rightLines, {
+          ignoreMargins: s.ignoreMargins,
+          ignoreWhitespace: s.ignoreWhitespace
+        });
+        s.diffData = buildSideBySideRows(leftLines, rightLines, ops);
+        if (s.activeHunkIdx >= s.diffData.hunks.length) {
+          s.activeHunkIdx = 0;
+        }
+        this._renderModal();
+        return;
+      }
+
       const ed = typeof this._callbacks.getEditor === 'function' ? this._callbacks.getEditor() : null;
       const currentText = ed && typeof ed.getValue === 'function' ? ed.getValue() : '';
       const filename = (typeof this._callbacks.getFilename === 'function' ? this._callbacks.getFilename() : '') || 'ACTUAL.cbl';
 
       let baseText;
       let baseLabel;
-      if (s.sourceMode === 'file' && s.externalFile) {
+      if (s.currentBase === 'file' && s.externalFile) {
         baseText = s.externalFile.text;
         baseLabel = s.externalFile.name;
       } else {
@@ -715,41 +911,84 @@
       const modal = this._modalEl;
       if (!modal) return;
       const s = this._state;
+      const isTwoFiles = s.mode === 'two-files';
+      const needsPicker = isTwoFiles && (!s.fileA || !s.fileB);
       const data = s.diffData || { rows: [], stats: { added: 0, removed: 0, modified: 0 }, hunks: [] };
       const stats = data.stats;
       const hunkCount = data.hunks.length;
 
-      const segments = buildDisplaySegments(data.rows, data.hunks, s.onlyChanges, s.expandedGaps);
       let bodyHtml = '';
 
-      if (hunkCount === 0) {
+      if (needsPicker) {
+        const linesA = s.fileA ? splitLines(s.fileA.text).length : 0;
+        const linesB = s.fileB ? splitLines(s.fileB.text).length : 0;
+        bodyHtml =
+          '<div class="diff-two-picker">' +
+            '<button type="button" class="diff-drop-card' + (s.fileA ? ' is-loaded' : '') + '" data-diff-pick-slot="a" data-diff-drop="a">' +
+              '<span class="diff-drop-card-label">Izquierda · Archivo A</span>' +
+              '<span class="diff-drop-card-name">' + (s.fileA ? esc(s.fileA.name) : 'Seleccionar archivo A…') + '</span>' +
+              '<span class="diff-drop-card-hint">' + (s.fileA ? (linesA + ' líneas · clic o suelta otro para cambiar') : 'Haz clic o arrastra aquí un archivo') + '</span>' +
+            '</button>' +
+            '<button type="button" class="diff-drop-card' + (s.fileB ? ' is-loaded' : '') + '" data-diff-pick-slot="b" data-diff-drop="b">' +
+              '<span class="diff-drop-card-label">Derecha · Archivo B</span>' +
+              '<span class="diff-drop-card-name">' + (s.fileB ? esc(s.fileB.name) : 'Seleccionar archivo B…') + '</span>' +
+              '<span class="diff-drop-card-hint">' + (s.fileB ? (linesB + ' líneas · clic o suelta otro para cambiar') : 'Haz clic o arrastra aquí un archivo') + '</span>' +
+            '</button>' +
+            '<div class="diff-two-tip">Consejo: también puedes seleccionar 2 archivos a la vez en el diálogo del sistema.</div>' +
+          '</div>';
+      } else if (hunkCount === 0) {
         bodyHtml =
           '<div class="diff-empty">' +
             '<strong>Sin diferencias detectadas</strong>' +
             '<span>' +
-              (s.sourceMode === 'file' && s.externalFile
+              ((isTwoFiles || (s.currentBase === 'file' && s.externalFile))
                 ? 'Los dos archivos son idénticos' + (s.ignoreMargins ? ' en columnas 7–72.' : '.')
-                : 'No hay cambios sin guardar respecto al documento original. También puedes comparar contra otro archivo local.') +
+                : 'No hay cambios sin guardar respecto al documento original.') +
             '</span>' +
           '</div>';
-      } else if (s.viewMode === 'unified') {
-        bodyHtml = this._renderUnifiedBody(data.rows, segments, s.activeHunkIdx, s.swapped);
       } else {
-        bodyHtml = this._renderSplitBody(data.rows, segments, s.activeHunkIdx, s.swapped);
+        const segments = buildDisplaySegments(data.rows, data.hunks, s.onlyChanges, s.expandedGaps);
+        const allowEditorJump = !isTwoFiles;
+        const limit = s.rowRenderLimit || DEFAULT_ROW_LIMIT;
+        bodyHtml = s.viewMode === 'unified'
+          ? this._renderUnifiedBody(data.rows, segments, s.activeHunkIdx, s.swapped, allowEditorJump, limit)
+          : this._renderSplitBody(data.rows, segments, s.activeHunkIdx, s.swapped, allowEditorJump, limit);
       }
 
-      const toolbarHtml =
-        '<div class="diff-toolbar">' +
-          '<div class="diff-toolbar-group">' +
-            '<button type="button" class="filter-pill' + (s.sourceMode === 'baseline' ? ' active' : '') + '" data-diff-source="baseline">Original vs. Actual</button>' +
-            '<button type="button" class="filter-pill' + (s.sourceMode === 'file' ? ' active' : '') + '" data-diff-source="file">' +
-              (s.externalFile ? 'Archivo: ' + esc(s.externalFile.name) : 'Comparar archivo…') +
+      const modeTabsHtml =
+        '<div class="diff-mode-tabs" role="tablist" aria-label="Modo de comparación">' +
+          '<button type="button" class="diff-mode-tab' + (!isTwoFiles ? ' active' : '') + '" role="tab" ' +
+            'aria-selected="' + String(!isTwoFiles) + '" data-diff-mode="current">Diff del archivo actual</button>' +
+          '<button type="button" class="diff-mode-tab' + (isTwoFiles ? ' active' : '') + '" role="tab" ' +
+            'aria-selected="' + String(isTwoFiles) + '" data-diff-mode="two-files">Comparar dos archivos</button>' +
+        '</div>';
+
+      const sourceGroupHtml = isTwoFiles
+        ? '<div class="diff-toolbar-group">' +
+            '<button type="button" class="filter-pill' + (s.fileA ? ' active' : '') + '" data-diff-pick-slot="a">' +
+              (s.fileA ? 'A: ' + esc(s.fileA.name) : 'Elegir archivo A…') +
             '</button>' +
-            (s.externalFile
+            '<button type="button" class="filter-pill' + (s.fileB ? ' active' : '') + '" data-diff-pick-slot="b">' +
+              (s.fileB ? 'B: ' + esc(s.fileB.name) : 'Elegir archivo B…') +
+            '</button>' +
+            ((s.fileA && s.fileB)
+              ? '<button type="button" class="mini-btn" data-diff-swap title="Intercambiar A y B">⇄</button>'
+              : '') +
+          '</div>'
+        : '<div class="diff-toolbar-group">' +
+            '<button type="button" class="filter-pill' + (s.currentBase === 'baseline' ? ' active' : '') + '" data-diff-base="baseline">Contra original</button>' +
+            '<button type="button" class="filter-pill' + (s.currentBase === 'file' ? ' active' : '') + '" data-diff-base="file">' +
+              (s.externalFile ? 'Contra: ' + esc(s.externalFile.name) : 'Contra otro archivo…') +
+            '</button>' +
+            (s.currentBase === 'file' && s.externalFile
               ? '<button type="button" class="mini-btn" data-diff-pick-file title="Elegir otro archivo">Cambiar…</button>' +
                 '<button type="button" class="mini-btn" data-diff-swap title="Intercambiar izquierda y derecha">⇄</button>'
               : '') +
-          '</div>' +
+          '</div>';
+
+      const toolbarHtml =
+        '<div class="diff-toolbar">' +
+          sourceGroupHtml +
           '<div class="diff-toolbar-group">' +
             '<button type="button" class="filter-pill' + (s.viewMode === 'split' ? ' active' : '') + '" data-diff-view="split">Lado a lado</button>' +
             '<button type="button" class="filter-pill' + (s.viewMode === 'unified' ? ' active' : '') + '" data-diff-view="unified">Unificado</button>' +
@@ -774,35 +1013,68 @@
           '</div>' +
         '</div>';
 
-      const paneHeadersHtml = (hunkCount > 0 && s.viewMode === 'split')
+      const leftSlot = s.swapped ? 'b' : 'a';
+      const rightSlot = s.swapped ? 'a' : 'b';
+      const showPaneHeaders = !needsPicker && (hunkCount > 0 || isTwoFiles);
+
+      const paneHeadersHtml = (showPaneHeaders && s.viewMode === 'split')
         ? '<div class="diff-pane-headers">' +
-            '<div class="diff-pane-title">' + esc(s.leftLabel) + '</div>' +
-            '<div class="diff-pane-title">' + esc(s.rightLabel) + '</div>' +
+            '<div class="diff-pane-title">' +
+              '<span class="diff-pane-title-text">' + esc(s.leftLabel) + '</span>' +
+              (isTwoFiles ? '<button type="button" class="mini-btn" data-diff-pick-slot="' + leftSlot + '">Cambiar…</button>' : '') +
+            '</div>' +
+            '<div class="diff-pane-title">' +
+              '<span class="diff-pane-title-text">' + esc(s.rightLabel) + '</span>' +
+              (isTwoFiles ? '<button type="button" class="mini-btn" data-diff-pick-slot="' + rightSlot + '">Cambiar…</button>' : '') +
+            '</div>' +
           '</div>'
-        : (hunkCount > 0
+        : (showPaneHeaders
             ? '<div class="diff-pane-headers diff-pane-headers-single">' +
-                '<div class="diff-pane-title">' + esc(s.leftLabel) + ' → ' + esc(s.rightLabel) + '</div>' +
+                '<div class="diff-pane-title">' +
+                  '<span class="diff-pane-title-text">' + esc(s.leftLabel) + ' → ' + esc(s.rightLabel) + '</span>' +
+                  (isTwoFiles
+                    ? '<div style="display:flex;gap:4px">' +
+                        '<button type="button" class="mini-btn" data-diff-pick-slot="' + leftSlot + '">Cambiar A</button>' +
+                        '<button type="button" class="mini-btn" data-diff-pick-slot="' + rightSlot + '">Cambiar B</button>' +
+                      '</div>'
+                    : '') +
+                '</div>' +
               '</div>'
             : '');
 
+      const modalTitle = isTwoFiles ? 'Comparar dos archivos' : 'Diff del archivo actual';
+      const headerHint = isTwoFiles
+        ? 'Arrastra uno o dos archivos locales para compararlos sin tocar el editor'
+        : 'Clic en un número de línea para saltar al editor · Arrastra un archivo para comparar contra el editor';
+
       modal.innerHTML =
-        '<div class="modal-dialog modal-diff" role="dialog" aria-modal="true" aria-label="Comparador de cambios COBOL">' +
+        '<div class="modal-dialog modal-diff" role="dialog" aria-modal="true" aria-label="' + esc(modalTitle) + '">' +
           '<div class="modal-header">' +
-            '<h2 class="modal-title">Comparador de cambios (Diff)</h2>' +
+            '<h2 class="modal-title">' + esc(modalTitle) + '</h2>' +
             '<div style="display:flex;align-items:center;gap:8px">' +
-              '<span class="muted-text" style="font-size:11px">Clic en un número de línea para saltar al editor · Arrastra otro archivo para comparar</span>' +
+              '<span class="muted-text" style="font-size:11px">' + esc(headerHint) + '</span>' +
               '<button type="button" class="mini-btn" data-diff-close title="Cerrar (Esc)">✕</button>' +
             '</div>' +
           '</div>' +
+          modeTabsHtml +
           toolbarHtml +
           paneHeadersHtml +
           '<div class="diff-scroll">' + bodyHtml + '</div>' +
         '</div>';
     },
 
-    _renderSplitBody(rows, segments, activeHunkIdx, swapped) {
+    _renderSplitBody(rows, segments, activeHunkIdx, swapped, allowEditorJump, rowLimit) {
       const parts = ['<div class="diff-table diff-table-split">'];
+      const limit = rowLimit || DEFAULT_ROW_LIMIT;
+      let renderedCount = 0;
+      let totalSegRows = 0;
+      for (let s = 0; s < segments.length; s++) {
+        if (segments[s].type === 'rows') {
+          totalSegRows += (segments[s].end - segments[s].start + 1);
+        }
+      }
 
+      outerSplit:
       for (let s = 0; s < segments.length; s++) {
         const seg = segments[s];
         if (seg.type === 'fold') {
@@ -815,6 +1087,8 @@
         }
 
         for (let idx = seg.start; idx <= seg.end; idx++) {
+          if (renderedCount >= limit) break outerSplit;
+          renderedCount++;
           const row = rows[idx];
           const isChanged = row.kind !== 'eq';
           const isActive = isChanged && row.hunkIdx === activeHunkIdx;
@@ -833,8 +1107,8 @@
           }
 
           const hunkAttr = isChanged ? (' data-diff-hunk="' + row.hunkIdx + '"') : '';
-          const leftEditorLn = swapped ? row.leftLine : null;
-          const rightEditorLn = swapped ? null : row.rightLine;
+          const leftEditorLn = (allowEditorJump && swapped) ? row.leftLine : null;
+          const rightEditorLn = (allowEditorJump && !swapped) ? row.rightLine : null;
           const leftJumpAttr = leftEditorLn ? (' data-diff-editor-line="' + leftEditorLn + '"') : '';
           const rightJumpAttr = rightEditorLn ? (' data-diff-editor-line="' + rightEditorLn + '"') : '';
           const rowCls = 'diff-row diff-row-split' + (isActive ? ' is-active-hunk' : '');
@@ -856,17 +1130,33 @@
         }
       }
 
+      if (totalSegRows > renderedCount) {
+        parts.push(
+          '<button type="button" class="diff-fold-row" data-diff-more-rows>' +
+            '⋯ Mostrar más líneas (' + (totalSegRows - renderedCount) + ' restantes) ⋯' +
+          '</button>'
+        );
+      }
+
       parts.push('</div>');
       return parts.join('');
     },
 
-    _renderUnifiedBody(rows, segments, activeHunkIdx, swapped) {
+    _renderUnifiedBody(rows, segments, activeHunkIdx, swapped, allowEditorJump, rowLimit) {
       const parts = ['<div class="diff-table diff-table-unified">'];
+      const limit = rowLimit || DEFAULT_ROW_LIMIT;
+      let renderedCount = 0;
+      let totalSegRows = 0;
+      for (let s = 0; s < segments.length; s++) {
+        if (segments[s].type === 'rows') {
+          totalSegRows += (segments[s].end - segments[s].start + 1);
+        }
+      }
 
       const emitUniRow = (kind, leftLn, rightLn, sign, html, hunkIdx) => {
         const isChanged = kind !== 'eq';
         const isActive = isChanged && hunkIdx === activeHunkIdx;
-        const editorLn = swapped ? leftLn : rightLn;
+        const editorLn = allowEditorJump ? (swapped ? leftLn : rightLn) : null;
         const cls =
           kind === 'del' ? 'diff-cell-del' :
           (kind === 'add' ? 'diff-cell-add' : '');
@@ -883,6 +1173,7 @@
         );
       };
 
+      outerUnified:
       for (let s = 0; s < segments.length; s++) {
         const seg = segments[s];
         if (seg.type === 'fold') {
@@ -895,6 +1186,8 @@
         }
 
         for (let idx = seg.start; idx <= seg.end; idx++) {
+          if (renderedCount >= limit) break outerUnified;
+          renderedCount++;
           const row = rows[idx];
           if (row.kind === 'eq') {
             emitUniRow('eq', row.leftLine, row.rightLine, ' ', row.leftHtml, -1);
@@ -907,6 +1200,14 @@
             emitUniRow('add', null, row.rightLine, '+', row.rightHtml, row.hunkIdx);
           }
         }
+      }
+
+      if (totalSegRows > renderedCount) {
+        parts.push(
+          '<button type="button" class="diff-fold-row" data-diff-more-rows>' +
+            '⋯ Mostrar más líneas (' + (totalSegRows - renderedCount) + ' restantes) ⋯' +
+          '</button>'
+        );
       }
 
       parts.push('</div>');

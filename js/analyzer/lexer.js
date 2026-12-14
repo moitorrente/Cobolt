@@ -410,8 +410,12 @@
       // Identifier or Number (COBOL paragraph/variable names can begin with digits like 0000-MAIN)
       if (/[A-Za-z0-9_$#]/.test(ch)) {
         const start = i;
-        while (i < text.length && /[A-Za-z0-9_$-]/.test(text[i])) {
+        while (i < text.length && /[A-Za-z0-9_$#-]/.test(text[i])) {
           i++;
+        }
+        if (i === start) {
+          i++;
+          continue;
         }
         // Check decimal point inside pure numeric literal (e.g. 123.45)
         let val = text.slice(start, i);

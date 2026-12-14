@@ -66,9 +66,27 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="6" x2="16" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/><line x1="20" y1="4" x2="20" y2="20" stroke-dasharray="2 2"/></svg>
           <span>Formato</span>
         </button>
-        <button id="btn-diff" class="icon-btn" title="Comparar cambios (Diff)">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><line x1="5" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="19" y2="9"/><line x1="16" y1="13" x2="19" y2="13"/></svg>
-          <span>Diff</span>
+        <div class="dropdown-wrap">
+          <button id="btn-diff" class="icon-btn" title="Comparar cambios (Diff)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><line x1="5" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="19" y2="9"/><line x1="16" y1="13" x2="19" y2="13"/></svg>
+            <span>Diff</span>
+          </button>
+          <div id="diff-menu" class="dropdown-menu" hidden>
+            <div class="dropdown-header">Comparador de cambios</div>
+            <button type="button" class="dropdown-item" data-diff-action="current">
+              <span class="dropdown-item-title">Diff del archivo actual</span>
+              <span class="dropdown-item-desc">Compara el editor con su original o con otro archivo.</span>
+            </button>
+            <button type="button" class="dropdown-item" data-diff-action="two-files">
+              <span class="dropdown-item-title">Comparar dos archivos…</span>
+              <span class="dropdown-item-desc">Compara dos archivos locales cualesquiera (A vs. B).</span>
+            </button>
+          </div>
+        </div>
+
+        <button id="btn-split" class="icon-btn" title="Dividir vista del editor (Ctrl+\)" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+          <span>Dividir</span>
         </button>
 
         <span class="topbar-sep" aria-hidden="true"></span>
@@ -90,7 +108,27 @@
     <main class="workspace" id="workspace">
       <section class="editor-stage" id="editor-stage" aria-label="Editor COBOL">
         <div class="editor-split-container" id="editor-split-container">
-          <div id="editor-mount" class="editor-mount"></div>
+          <div id="editor-panes-wrap" class="editor-panes-wrap">
+            <div id="editor-pane-primary" class="editor-pane is-active-pane">
+              <div id="editor-mount" class="editor-mount"></div>
+            </div>
+            <div id="editor-split-resizer" class="editor-split-resizer" role="separator" aria-orientation="horizontal" aria-label="Redimensionar vista dividida" hidden></div>
+            <div id="editor-pane-secondary" class="editor-pane editor-pane-secondary" hidden>
+              <div class="split-pane-header">
+                <div class="split-pane-title">
+                  <strong>Vista dividida</strong>
+                  <span class="muted-text">Mismo archivo sincronizado</span>
+                </div>
+                <div class="split-pane-controls">
+                  <button type="button" class="mini-btn" data-split-jump="data" title="Ir a DATA DIVISION / WORKING-STORAGE">DATA DIV</button>
+                  <button type="button" class="mini-btn" data-split-jump="proc" title="Ir a PROCEDURE DIVISION">PROC DIV</button>
+                  <button type="button" class="mini-btn" data-split-orient title="Cambiar orientación (horizontal / vertical)">↕ / ↔</button>
+                  <button type="button" class="mini-btn" data-split-close title="Cerrar vista dividida (Ctrl+\)">✕</button>
+                </div>
+              </div>
+              <div id="editor-mount-secondary" class="editor-mount"></div>
+            </div>
+          </div>
           <div id="graph-split-pane" class="graph-split-pane" hidden>
             <div class="graph-pane-header">
               <div class="graph-pane-title">
@@ -109,6 +147,9 @@
           </div>
         </div>
 
+        <!-- Drawer inferior discreto (Resultados de búsqueda / Marcadores) -->
+        <div id="editor-bottom-drawer" class="editor-bottom-drawer" hidden></div>
+
         <!-- Barra inferior discreta del editor -->
         <footer class="statusbar" role="status">
           <div class="status-left">
@@ -117,8 +158,14 @@
             <span id="status-area" class="area-pill">Secuencia (1-6)</span>
             <span class="status-dot">·</span>
             <span id="status-lines">0 líneas</span>
+            <span id="status-colmode-dot" class="status-dot" hidden>·</span>
+            <span id="status-colmode-pill" class="occ-status-pill" hidden></span>
             <span id="status-occ-dot" class="status-dot" hidden>·</span>
             <span id="status-occ-pill" class="occ-status-pill" hidden></span>
+            <span id="status-bm-dot" class="status-dot" hidden>·</span>
+            <button id="status-bookmarks-btn" class="status-bookmark-btn" title="Ver o copiar marcadores de línea (Ctrl+F2)" hidden>
+              ⚑ <span id="count-bookmarks">0</span>
+            </button>
           </div>
           <div class="status-right">
             <button id="status-diag-btn" class="status-diag-btn" title="Ver problemas detectados">
@@ -205,7 +252,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <input type="file" id="hidden-file-input" accept=".cbl,.cob,.pco,.cpy,.txt,.sqb" hidden>
-  <input type="file" id="diff-file-input" accept=".cbl,.cob,.pco,.cpy,.txt,.sqb" hidden>
+  <input type="file" id="diff-file-input" multiple hidden>
 
   <!-- Carga ordenada de scripts clásicos (compatible con file:// y HTTP/PWA) -->
   <script src="./js/namespace.js"></script>
@@ -223,6 +270,7 @@
   <script src="./js/editor/highlighter.js"></script>
   <script src="./js/editor/formatter.js"></script>
   <script src="./js/editor/autocomplete.js"></script>
+  <script src="./js/editor/block-matcher.js"></script>
   <script src="./js/editor/editor.js"></script>
 
   <!-- Paneles de análisis, grafo SVG y overlays -->
@@ -235,6 +283,7 @@
   <script src="./js/ui/display-settings.js"></script>
   <script src="./js/ui/format-panel.js"></script>
   <script src="./js/ui/diff-modal.js"></script>
+  <script src="./js/ui/results-drawer.js"></script>
 
   <!-- Controlador principal -->
   <script src="./js/app.js"></script>

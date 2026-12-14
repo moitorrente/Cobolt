@@ -1136,6 +1136,38 @@
   color: var(--accent);
 }
 
+.find-btn-accent {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+
+.find-btn-accent:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.find-scope-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.find-row-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .var-popover-header {
   display: flex;
   align-items: center;
@@ -1435,6 +1467,36 @@
   flex-direction: column;
 }
 
+.diff-mode-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 14px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.diff-mode-tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.diff-mode-tab:hover {
+  color: var(--text-primary);
+}
+
+.diff-mode-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
 .diff-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1490,11 +1552,19 @@
 }
 
 .diff-pane-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 5px 12px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
+  min-width: 0;
+}
+
+.diff-pane-title-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1637,4 +1707,211 @@
   font-size: 12px;
   color: var(--text-muted);
   max-width: 440px;
+}
+
+.diff-two-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 680px;
+  margin: 34px auto;
+  padding: 0 18px;
+  font-family: var(--font-sans);
+}
+
+.diff-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  min-height: 150px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.diff-drop-card:hover,
+.diff-drop-card.is-dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.diff-drop-card.is-loaded {
+  border-style: solid;
+  border-color: var(--color-success-border);
+  background: var(--bg-subtle);
+}
+
+.diff-drop-card-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.diff-drop-card-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  word-break: break-all;
+}
+
+.diff-drop-card-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.diff-two-tip {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Editor Bottom Drawer (Lista de coincidencias y Marcadores)
+   -------------------------------------------------------------------------- */
+
+.editor-bottom-drawer {
+  height: 210px;
+  min-height: 120px;
+  max-height: 45vh;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-strong);
+  z-index: 6;
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+
+.drawer-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.drawer-tab {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.drawer-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.drawer-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.drawer-summary {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drawer-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.drawer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.drawer-row:hover {
+  background: var(--bg-hover);
+}
+
+.drawer-ln {
+  flex-shrink: 0;
+  min-width: 48px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-bm-badge {
+  color: var(--accent);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.drawer-code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drawer-row-rm {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.drawer-row-rm:hover {
+  opacity: 1;
+  color: var(--color-error);
+  background: var(--bg-elevated);
 }

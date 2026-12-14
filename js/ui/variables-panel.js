@@ -483,7 +483,7 @@
           '<div style="display:flex;align-items:center;gap:4px">' +
             '<button type="button" class="mini-btn" data-jump-line="' + esc(v.line) + '" title="Ir a declaración">Ln ' + esc(v.line) + '</button>' +
             (!v.isFiller
-              ? '<button type="button" class="mini-btn" data-var-rename="' + esc(v.name) + '" title="Renombrar (F2)">F2</button>'
+              ? '<button type="button" class="mini-btn" data-var-rename="' + esc(v.name) + '" title="Renombrar (F4)">F4</button>'
               : '') +
             '<button type="button" class="mini-btn" data-var-detail-close title="Cerrar">✕</button>' +
           '</div>' +

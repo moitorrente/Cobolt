@@ -92,6 +92,10 @@
       query: '',
       replace: '',
       caseSensitive: false,
+      regex: false,
+      inSelection: false,
+      selectionBounds: null,
+      regexError: null,
       matches: [],
       currentIndex: -1
     },
@@ -224,11 +228,24 @@
        ====================================================================== */
     openFind(withReplace, initialQuery) {
       if (!this._els.find) return;
-      this._findState.open = true;
-      this._findState.showReplace = Boolean(withReplace);
-      if (typeof initialQuery === 'string' && initialQuery.length > 0) {
-        this._findState.query = initialQuery;
+      const st = this._findState;
+      st.open = true;
+      st.showReplace = Boolean(withReplace);
+
+      const captured = this._captureSelectionBounds();
+      st.selectionBounds = captured;
+      if (withReplace && captured) {
+        if (captured.type === 'column' || (captured.endLine > captured.startLine)) {
+          st.inSelection = true;
+        }
+      } else if (!captured) {
+        st.inSelection = false;
       }
+
+      if (typeof initialQuery === 'string' && initialQuery.length > 0) {
+        st.query = initialQuery;
+      }
+
       this._els.find.hidden = false;
       this._renderFindBar();
 
@@ -240,6 +257,76 @@
       this._runFind(false, true);
     },
 
+    _captureSelectionBounds() {
+      const editor = this._callbacks.getEditor ? this._callbacks.getEditor() : null;
+      if (!editor) return null;
+      if (typeof editor.getColumnSelection === 'function') {
+        const colRect = editor.getColumnSelection();
+        if (colRect && colRect.colCount > 0) {
+          return {
+            type: 'column',
+            startLine: colRect.startLine,
+            endLine: colRect.endLine,
+            startCol: colRect.startCol,
+            endCol: colRect.endCol
+          };
+        }
+      }
+      if (typeof editor.getSelectionOffsets === 'function') {
+        const sel = editor.getSelectionOffsets();
+        if (sel && sel.end > sel.start) {
+          const lines = typeof editor.getSelectedLineRange === 'function'
+            ? editor.getSelectedLineRange()
+            : { startLine: 1, endLine: 1 };
+          return {
+            type: 'linear',
+            start: sel.start,
+            end: sel.end,
+            startLine: lines.startLine,
+            endLine: lines.endLine
+          };
+        }
+      }
+      return null;
+    },
+
+    _formatSelectionLabel(bounds) {
+      if (!bounds) return 'Sin selección';
+      if (bounds.type === 'column') {
+        return 'Cols ' + bounds.startCol + '–' + (bounds.endCol - 1) + ' · L' + bounds.startLine + '–' + bounds.endLine;
+      }
+      return 'L' + bounds.startLine + '–L' + bounds.endLine;
+    },
+
+    _buildSearchOptions() {
+      const st = this._findState;
+      return {
+        caseSensitive: st.caseSensitive,
+        regex: st.regex,
+        inSelection: Boolean(st.inSelection && st.selectionBounds),
+        selectionBounds: st.selectionBounds
+      };
+    },
+
+    listAllFindMatches() {
+      const editor = this._callbacks.getEditor ? this._callbacks.getEditor() : null;
+      const st = this._findState;
+      if (!editor || typeof editor.getMatchedLines !== 'function') return;
+      const opts = this._buildSearchOptions();
+      const res = editor.getMatchedLines(st.query, opts);
+      if (Cobolt.UI.ResultsDrawer && typeof Cobolt.UI.ResultsDrawer.showMatches === 'function') {
+        Cobolt.UI.ResultsDrawer.showMatches({
+          query: st.query,
+          regex: st.regex,
+          caseSensitive: st.caseSensitive,
+          inSelection: opts.inSelection,
+          totalMatches: res.totalMatches,
+          lines: res.lines,
+          error: res.error
+        });
+      }
+    },
+
     closeFind() {
       if (!this._els.find) return;
       this._findState.open = false;
@@ -249,24 +336,39 @@
 
     _renderFindBar() {
       const st = this._findState;
+      const hasSelBounds = Boolean(st.selectionBounds);
+      const selActive = Boolean(st.inSelection && hasSelBounds);
+
       this._els.find.innerHTML =
         '<div class="find-row">' +
           '<button type="button" class="find-btn" data-find-toggle-replace title="Mostrar / ocultar reemplazo">' +
             (st.showReplace ? '▾' : '▸') +
           '</button>' +
-          '<input type="text" class="find-input" data-find-input placeholder="Buscar…" value="' + esc(st.query) + '" aria-label="Buscar texto">' +
+          '<input type="text" class="find-input" data-find-input placeholder="' +
+            (st.regex ? 'Buscar (Regex)…' : 'Buscar…') + '" value="' + esc(st.query) + '" aria-label="Buscar texto">' +
           '<span class="find-count" data-find-counter>0 / 0</span>' +
           '<button type="button" class="find-toggle' + (st.caseSensitive ? ' active' : '') + '" data-find-case title="Distinguir mayúsculas y minúsculas">Aa</button>' +
+          '<button type="button" class="find-toggle' + (st.regex ? ' active' : '') + '" data-find-regex title="Expresión regular (Regex)">.*</button>' +
+          '<button type="button" class="find-btn find-btn-accent" data-find-list title="Listar todas las líneas coincidentes">Todas</button>' +
           '<button type="button" class="find-btn" data-find-prev title="Anterior (Shift+Enter / Shift+F3)">↑</button>' +
           '<button type="button" class="find-btn" data-find-next title="Siguiente (Enter / F3)">↓</button>' +
           '<button type="button" class="find-btn" data-find-close title="Cerrar (Esc)">✕</button>' +
         '</div>' +
         (st.showReplace
           ? '<div class="find-row">' +
-              '<input type="text" class="find-input" data-replace-input placeholder="Reemplazar por…" value="' + esc(st.replace) + '" aria-label="Reemplazar por">' +
+              '<input type="text" class="find-input" data-replace-input placeholder="' +
+                (st.regex ? 'Reemplazar ($1, \\n)…' : 'Reemplazar por…') + '" value="' + esc(st.replace) + '" aria-label="Reemplazar por">' +
+              '<button type="button" class="find-toggle' + (selActive ? ' active' : '') + '" data-find-in-sel title="' +
+                (hasSelBounds ? ('Limitar a selección: ' + esc(this._formatSelectionLabel(st.selectionBounds))) : 'Selecciona un bloque para limitar el reemplazo') + '">En sel.</button>' +
               '<button type="button" class="find-btn" data-replace-one>Reemplazar</button>' +
               '<button type="button" class="find-btn" data-replace-all>Todos</button>' +
-            '</div>'
+            '</div>' +
+            (selActive
+              ? '<div class="find-row-meta">' +
+                  '<span class="find-scope-badge">Ámbito: ' + esc(this._formatSelectionLabel(st.selectionBounds)) + '</span>' +
+                  '<button type="button" class="mini-btn" data-find-recapture-sel title="Capturar selección actual">Recapturar sel.</button>' +
+                '</div>'
+              : '')
           : '');
 
       const findInput = this._els.find.querySelector('[data-find-input]');
@@ -326,6 +428,34 @@
           st.caseSensitive = !st.caseSensitive;
           this._renderFindBar();
           this._runFind(true, true);
+        } else if (e.target.closest('[data-find-regex]')) {
+          st.regex = !st.regex;
+          this._renderFindBar();
+          this._runFind(true, true);
+        } else if (e.target.closest('[data-find-list]')) {
+          this.listAllFindMatches();
+        } else if (e.target.closest('[data-find-in-sel]')) {
+          if (!st.selectionBounds) {
+            const cap = this._captureSelectionBounds();
+            if (!cap) {
+              Cobolt.UI.Toast.show('Selecciona primero un rango de líneas o columnas en el editor.', 'info');
+              return;
+            }
+            st.selectionBounds = cap;
+          }
+          st.inSelection = !st.inSelection;
+          this._renderFindBar();
+          this._runFind(false, false);
+        } else if (e.target.closest('[data-find-recapture-sel]')) {
+          const cap = this._captureSelectionBounds();
+          if (cap) {
+            st.selectionBounds = cap;
+            st.inSelection = true;
+            this._renderFindBar();
+            this._runFind(false, false);
+          } else {
+            Cobolt.UI.Toast.show('No hay ningún bloque seleccionado en el editor.', 'info');
+          }
         } else if (e.target.closest('[data-find-next]')) {
           this._stepFind(1, false);
         } else if (e.target.closest('[data-find-prev]')) {
@@ -345,6 +475,7 @@
       const selStart = findInput ? findInput.selectionStart : null;
       const selEnd = findInput ? findInput.selectionEnd : null;
 
+      st.regexError = null;
       if (!editor || !st.query) {
         st.matches = [];
         st.currentIndex = -1;
@@ -352,9 +483,10 @@
         return;
       }
 
+      const opts = this._buildSearchOptions();
       let found = [];
       if (typeof editor.findMatches === 'function') {
-        const res = editor.findMatches(st.query, { caseSensitive: st.caseSensitive });
+        const res = editor.findMatches(st.query, opts);
         if (Array.isArray(res)) {
           found = res;
         } else if (res && Array.isArray(res.matches)) {
@@ -363,13 +495,16 @@
           found = new Array(res).fill(null);
         }
       }
+      if (typeof editor.getLastFindError === 'function') {
+        st.regexError = editor.getLastFindError();
+      }
 
       st.matches = found;
       if (found.length === 0) {
         st.currentIndex = -1;
       } else if (selectFirst || st.currentIndex < 0 || st.currentIndex >= found.length) {
         st.currentIndex = 0;
-        if (typeof editor.selectMatch === 'function') {
+        if (!opts.inSelection && typeof editor.selectMatch === 'function') {
           editor.selectMatch(st.currentIndex);
           if (preserveFindFocus && findInput) {
             findInput.focus();
@@ -410,25 +545,42 @@
         if (st.matches.length === 0) return;
       }
       if (typeof editor.replaceCurrent === 'function') {
-        editor.replaceCurrent(st.replace);
+        editor.replaceCurrent(st.replace, this._buildSearchOptions());
       }
       this._runFind(false, false);
+      if (st.inSelection && this._els.find) {
+        this._renderFindBar();
+        this._updateFindCounter();
+      }
     },
 
     _doReplaceAll() {
       const editor = this._callbacks.getEditor ? this._callbacks.getEditor() : null;
       const st = this._findState;
       if (!editor || !st.query) return;
+      const opts = this._buildSearchOptions();
       let count = 0;
       if (typeof editor.replaceAll === 'function') {
-        const res = editor.replaceAll(st.query, st.replace, { caseSensitive: st.caseSensitive });
+        const res = editor.replaceAll(st.query, st.replace, opts);
         count = typeof res === 'number' ? res : st.matches.length;
       }
       this._runFind(false, false);
+      if (st.inSelection && this._els.find) {
+        this._renderFindBar();
+        this._updateFindCounter();
+      }
       if (count > 0) {
-        Cobolt.UI.Toast.show('Se reemplazaron ' + count + ' coincidencia(s).', 'success');
+        Cobolt.UI.Toast.show(
+          'Se reemplazaron ' + count + ' coincidencia(s)' + (opts.inSelection ? ' en la selección.' : '.'),
+          'success'
+        );
       } else {
-        Cobolt.UI.Toast.show('No se encontraron coincidencias para reemplazar.', 'info');
+        Cobolt.UI.Toast.show(
+          opts.inSelection
+            ? 'No se encontraron coincidencias dentro de la selección.'
+            : 'No se encontraron coincidencias para reemplazar.',
+          'info'
+        );
       }
     },
 
@@ -437,14 +589,21 @@
       const el = this._els.find.querySelector('[data-find-counter]');
       if (!el) return;
       const st = this._findState;
-      if (!st.query) {
+      if (st.regexError) {
+        el.textContent = 'Regex err';
+        el.title = st.regexError;
+        el.style.color = 'var(--color-error)';
+      } else if (!st.query) {
         el.textContent = '0 / 0';
+        el.title = '';
         el.style.color = '';
       } else if (st.matches.length === 0) {
         el.textContent = '0 / 0';
+        el.title = '';
         el.style.color = 'var(--color-error)';
       } else {
         el.textContent = (st.currentIndex + 1) + ' / ' + st.matches.length;
+        el.title = '';
         el.style.color = '';
       }
     },
@@ -825,7 +984,7 @@
     },
 
     /* ======================================================================
-       5. Smart COBOL Rename Modal (#rename-modal, F2)
+       5. Smart COBOL Rename Modal (#rename-modal, F4)
        ====================================================================== */
     openRename(symbolInfo) {
       const modal = this._els.renameModal;
@@ -1174,7 +1333,7 @@
         '<div class="var-popover-footer">' +
           '<button type="button" class="btn btn-sm btn-ghost" data-pop-decl>Decl. (Ln ' + esc(variable.line || 1) + ')</button>' +
           '<div style="display:flex;gap:4px">' +
-            (!variable.isFiller ? '<button type="button" class="btn btn-sm btn-ghost" data-pop-rename title="Renombrar (F2)">F2</button>' : '') +
+            (!variable.isFiller ? '<button type="button" class="btn btn-sm btn-ghost" data-pop-rename title="Renombrar (F4)">F4</button>' : '') +
             '<button type="button" class="btn btn-sm btn-primary" data-pop-refs>Referencias</button>' +
           '</div>' +
         '</div>';
@@ -1324,8 +1483,49 @@
         );
       };
 
-      // 1. Symbol-specific COBOL actions
-      if (sym && sym.kind === 'variable') {
+      const colSel = payload.columnSelection || null;
+
+      // 1. Column Selection OR Symbol-specific COBOL actions
+      if (colSel) {
+        const endColLabel = colSel.colCount > 0 ? (colSel.endCol - 1) : colSel.startCol;
+        rowsHtml.push(
+          '<div class="ctx-header">' +
+            '<span class="ctx-header-name">Cols ' + esc(colSel.startCol) + '–' + esc(endColLabel) + ' · ' + esc(colSel.lineCount) + ' lín.</span>' +
+            '<span class="ctx-header-kind">Columnas</span>' +
+          '</div>'
+        );
+        addItem('Cortar bloque vertical', 'Ctrl+X', colSel.colCount === 0, () => {
+          if (ed && typeof ed.cutColumnSelection === 'function') ed.cutColumnSelection();
+        });
+        addItem('Copiar bloque vertical', 'Ctrl+C', colSel.colCount === 0, () => {
+          if (ed && typeof ed.copyColumnSelection === 'function') {
+            ed.copyColumnSelection();
+            Cobolt.UI.Toast.show('Bloque vertical copiado.', 'info');
+          }
+        });
+        addItem('Pegar en columnas', 'Ctrl+V', false, () => {
+          if (!ed || typeof ed.pasteColumnText !== 'function') return;
+          if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+            Cobolt.UI.Toast.show('Usa Ctrl+V para pegar en modo columnas.', 'info');
+            return;
+          }
+          navigator.clipboard.readText().then((clipText) => {
+            if (typeof clipText === 'string') ed.pasteColumnText(clipText);
+          }).catch(() => {
+            Cobolt.UI.Toast.show('Usa Ctrl+V para pegar en modo columnas.', 'info');
+          });
+        });
+        addItem('Borrar bloque vertical', 'Supr', colSel.colCount === 0, () => {
+          if (ed && typeof ed.deleteColumnSelection === 'function') ed.deleteColumnSelection('delete');
+        });
+        addItem('Reemplazar en columnas…', 'Ctrl+H', colSel.colCount === 0, () => {
+          this.openFind(true);
+        });
+        addItem('Salir de modo columnas', 'Esc', false, () => {
+          if (ed && typeof ed.clearColumnSelection === 'function') ed.clearColumnSelection();
+        });
+        addSep();
+      } else if (sym && sym.kind === 'variable') {
         rowsHtml.push(
           '<div class="ctx-header">' +
             '<span class="ctx-header-name">' + esc(sym.name) + '</span>' +
@@ -1338,7 +1538,7 @@
         addItem('Ver usos en panel', '', false, () => {
           if (this._callbacks.onSelectVariable) this._callbacks.onSelectVariable(sym.name);
         });
-        addItem('Renombrar símbolo…', 'F2', false, () => {
+        addItem('Renombrar símbolo…', 'F4', false, () => {
           if (this._callbacks.onRenameVariable) this._callbacks.onRenameVariable(sym.name);
         });
         addItem('Siguiente ocurrencia', 'F3', false, () => {
@@ -1361,7 +1561,7 @@
         addItem('Ver en grafo de flujo', '', false, () => {
           if (this._callbacks.onOpenGraph) this._callbacks.onOpenGraph(sym.name);
         });
-        addItem('Renombrar párrafo…', 'F2', false, () => {
+        addItem('Renombrar párrafo…', 'F4', false, () => {
           if (this._callbacks.onRenameParagraph) this._callbacks.onRenameParagraph(sym.name);
         });
         addItem('Siguiente ocurrencia', 'F3', false, () => {
@@ -1371,42 +1571,59 @@
       }
 
       // 2. Clipboard / Edit
-      addItem('Cortar', 'Ctrl+X', !hasSel, () => {
-        if (!ed || typeof ed.getSelectionOffsets !== 'function' || typeof ed.replaceOffsetRange !== 'function') return;
-        const sel = ed.getSelectionOffsets();
-        if (sel.end <= sel.start) return;
-        const text = ed.getValue().slice(sel.start, sel.end);
-        copyToClipboard(text).catch(() => {});
-        ed.replaceOffsetRange(sel.start, sel.end, '');
-      });
-
-      addItem(hasSel ? 'Copiar' : (word ? 'Copiar "' + word + '"' : 'Copiar'), 'Ctrl+C', !hasSel && !word, () => {
-        const text = hasSel ? selectedText : word;
-        if (!text) return;
-        copyToClipboard(text).then(() => {
-          if (!hasSel) Cobolt.UI.Toast.show('Copiado: ' + text, 'info');
-        }).catch(() => {});
-      });
-
-      addItem('Pegar', 'Ctrl+V', false, () => {
-        if (!ed || typeof ed.getSelectionOffsets !== 'function' || typeof ed.replaceOffsetRange !== 'function') return;
-        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
-          Cobolt.UI.Toast.show('Usa Ctrl+V para pegar desde el teclado.', 'info');
-          return;
-        }
-        const sel = ed.getSelectionOffsets();
-        navigator.clipboard.readText().then((clipText) => {
-          if (typeof clipText === 'string') {
-            ed.replaceOffsetRange(sel.start, sel.end, clipText);
-          }
-        }).catch(() => {
-          Cobolt.UI.Toast.show('Usa Ctrl+V para pegar desde el teclado.', 'info');
+      if (!colSel) {
+        addItem('Cortar', 'Ctrl+X', !hasSel, () => {
+          if (!ed || typeof ed.getSelectionOffsets !== 'function' || typeof ed.replaceOffsetRange !== 'function') return;
+          const sel = ed.getSelectionOffsets();
+          if (sel.end <= sel.start) return;
+          const text = ed.getValue().slice(sel.start, sel.end);
+          copyToClipboard(text).catch(() => {});
+          ed.replaceOffsetRange(sel.start, sel.end, '');
         });
-      });
 
+        addItem(hasSel ? 'Copiar' : (word ? 'Copiar "' + word + '"' : 'Copiar'), 'Ctrl+C', !hasSel && !word, () => {
+          const text = hasSel ? selectedText : word;
+          if (!text) return;
+          copyToClipboard(text).then(() => {
+            if (!hasSel) Cobolt.UI.Toast.show('Copiado: ' + text, 'info');
+          }).catch(() => {});
+        });
+
+        addItem('Pegar', 'Ctrl+V', false, () => {
+          if (!ed || typeof ed.getSelectionOffsets !== 'function' || typeof ed.replaceOffsetRange !== 'function') return;
+          if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+            Cobolt.UI.Toast.show('Usa Ctrl+V para pegar desde el teclado.', 'info');
+            return;
+          }
+          const sel = ed.getSelectionOffsets();
+          navigator.clipboard.readText().then((clipText) => {
+            if (typeof clipText === 'string') {
+              ed.replaceOffsetRange(sel.start, sel.end, clipText);
+            }
+          }).catch(() => {
+            Cobolt.UI.Toast.show('Usa Ctrl+V para pegar desde el teclado.', 'info');
+          });
+        });
+
+        addSep();
+      }
+
+      // 3. COBOL Code Actions & Bookmarks
+      const bmList = (ed && typeof ed.getBookmarks === 'function') ? ed.getBookmarks() : [];
+      const hasBmOnLine = bmList.indexOf(payload.line) !== -1;
+      addItem(hasBmOnLine ? 'Quitar marcador' : 'Poner marcador', 'Ctrl+F2', false, () => {
+        if (ed && typeof ed.toggleBookmark === 'function') ed.toggleBookmark(payload.line);
+      });
+      if (bmList.length > 0) {
+        addItem('Ir al marcador siguiente', 'F2', false, () => {
+          if (ed && typeof ed.stepBookmark === 'function') ed.stepBookmark(1);
+        });
+        addItem('Lista de marcadores (' + bmList.length + ')…', '', false, () => {
+          if (Cobolt.UI.ResultsDrawer) Cobolt.UI.ResultsDrawer.showBookmarks();
+        });
+      }
       addSep();
 
-      // 3. COBOL Code Actions
       addItem('Comentar / descomentar', 'Ctrl+/', false, () => {
         if (ed && typeof ed.toggleComment === 'function') ed.toggleComment();
       });
@@ -1434,11 +1651,28 @@
       addSep();
 
       // 4. Tools
+      const bmMatch = payload.blockMatch || null;
+      if (bmMatch && bmMatch.target) {
+        addItem(
+          'Ir a cierre/inicio: ' + bmMatch.target.label + ' (Ln ' + bmMatch.target.line + ')',
+          'Ctrl+M',
+          false,
+          () => {
+            if (ed && typeof ed.jumpToMatchingBlock === 'function') ed.jumpToMatchingBlock();
+          }
+        );
+      }
+      addItem('Dividir / cerrar vista dividida', 'Ctrl+\\', false, () => {
+        if (this._callbacks.onToggleSplit) this._callbacks.onToggleSplit();
+      });
       addItem('Columnas y formato…', '', false, () => {
         if (this._callbacks.onOpenFormat) this._callbacks.onOpenFormat();
       });
-      addItem('Comparar cambios (Diff)…', '', false, () => {
-        if (this._callbacks.onOpenDiff) this._callbacks.onOpenDiff();
+      addItem('Diff del archivo actual…', '', false, () => {
+        if (this._callbacks.onOpenDiff) this._callbacks.onOpenDiff('current');
+      });
+      addItem('Comparar dos archivos…', '', false, () => {
+        if (this._callbacks.onOpenDiff) this._callbacks.onOpenDiff('two-files');
       });
       addItem('Ir a línea…', 'Ctrl+G', false, () => {
         if (this._callbacks.onOpenGoTo) this._callbacks.onOpenGoTo();

@@ -339,6 +339,91 @@
   overflow: hidden;
 }
 
+.editor-panes-wrap {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.editor-panes-wrap.is-vertical {
+  flex-direction: row;
+}
+
+.editor-pane {
+  flex: 1 1 50%;
+  min-height: 110px;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+.editor-panes-wrap.is-split .editor-pane.is-active-pane {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.editor-panes-wrap.is-split.is-vertical .editor-pane.is-active-pane {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.editor-split-resizer {
+  height: 5px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background: var(--border-subtle);
+  position: relative;
+  z-index: 6;
+  transition: background var(--transition-fast);
+}
+
+.editor-panes-wrap.is-vertical > .editor-split-resizer {
+  width: 5px;
+  height: auto;
+  cursor: col-resize;
+}
+
+.editor-split-resizer:hover,
+.editor-split-resizer.dragging {
+  background: var(--accent);
+}
+
+.split-pane-header {
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  user-select: none;
+}
+
+.split-pane-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.split-pane-title strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.split-pane-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .editor-mount {
   flex: 1;
   min-height: 0;
@@ -560,6 +645,29 @@
   color: var(--text-primary);
 }
 
+.status-bookmark-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.status-bookmark-btn:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
 /* --------------------------------------------------------------------------
    Panel Resizer & Collapsible Right Inspector Panel
    -------------------------------------------------------------------------- */
@@ -709,9 +817,9 @@ body.is-resizing {
   top: calc(var(--topbar-height) + 10px);
   right: 24px;
   z-index: 65;
-  min-width: 340px;
-  max-width: min(440px, calc(100vw - 32px));
-  padding: 6px 9px;
+  min-width: 390px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 7px 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);

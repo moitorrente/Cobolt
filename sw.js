@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cobolt-v1.0.19';
+const CACHE_NAME = 'cobolt-v1.0.27';
 const ASSETS = [
   './',
   './index.html',
@@ -19,6 +19,7 @@ const ASSETS = [
   './js/editor/highlighter.js',
   './js/editor/formatter.js',
   './js/editor/autocomplete.js',
+  './js/editor/block-matcher.js',
   './js/editor/editor.js',
   './js/ui/variables-panel.js',
   './js/ui/paragraphs-panel.js',
@@ -29,6 +30,7 @@ const ASSETS = [
   './js/ui/display-settings.js',
   './js/ui/format-panel.js',
   './js/ui/diff-modal.js',
+  './js/ui/results-drawer.js',
   './js/app.js'
 ];
 

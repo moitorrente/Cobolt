@@ -51,6 +51,8 @@
     return '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="var(--color-info)" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><line x1="8" y1="7" x2="8" y2="11.2"/><circle cx="8" cy="4.8" r="0.6" fill="var(--color-info)"/></svg>';
   }
 
+  const DEFAULT_DIAG_LIMIT = 200;
+
   Cobolt.UI.ProblemsPanel = {
     _container: null,
     _callbacks: {},
@@ -58,6 +60,7 @@
     _severity: 'all',
     _category: 'all',
     _highlightLine: null,
+    _renderLimit: DEFAULT_DIAG_LIMIT,
 
     init(container, callbacks) {
       this._container = container;
@@ -68,6 +71,7 @@
 
     update(analysis) {
       this._analysis = analysis || null;
+      this._renderLimit = DEFAULT_DIAG_LIMIT;
       this.render();
     },
 
@@ -94,6 +98,7 @@
         if (sevBtn) {
           this._severity = sevBtn.getAttribute('data-prob-sev') || 'all';
           this._highlightLine = null;
+          this._renderLimit = DEFAULT_DIAG_LIMIT;
           this.render();
           return;
         }
@@ -102,6 +107,7 @@
         if (catBtn) {
           this._category = catBtn.getAttribute('data-prob-cat') || 'all';
           this._highlightLine = null;
+          this._renderLimit = DEFAULT_DIAG_LIMIT;
           this.render();
           return;
         }
@@ -111,6 +117,13 @@
           this._severity = 'all';
           this._category = 'all';
           this._highlightLine = null;
+          this._renderLimit = DEFAULT_DIAG_LIMIT;
+          this.render();
+          return;
+        }
+
+        if (e.target.closest('[data-prob-more]')) {
+          this._renderLimit = (this._renderLimit || DEFAULT_DIAG_LIMIT) + DEFAULT_DIAG_LIMIT;
           this.render();
           return;
         }
@@ -184,7 +197,9 @@
             '<button type="button" class="mini-btn" data-prob-reset>Restablecer filtros</button>' +
           '</div>';
       } else {
-        listHtml = filtered.map((d) => {
+        const limit = this._renderLimit || DEFAULT_DIAG_LIMIT;
+        const visible = filtered.slice(0, limit);
+        listHtml = visible.map((d) => {
           const sev = normalizeSeverity(d.severity);
           const isHighlighted = this._highlightLine && Number(d.line) === Number(this._highlightLine);
           const col = d.column && d.column > 1 ? d.column : 1;
@@ -207,6 +222,14 @@
             '</div>'
           );
         }).join('');
+        if (filtered.length > visible.length) {
+          listHtml +=
+            '<div style="padding:10px;text-align:center">' +
+              '<button type="button" class="mini-btn" data-prob-more>' +
+                'Mostrar más diagnósticos (' + (filtered.length - visible.length) + ' restantes)' +
+              '</button>' +
+            '</div>';
+        }
       }
 
       const copyNotice = this._analysis && this._analysis.hasExternalCopies
